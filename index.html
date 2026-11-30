@@ -200,7 +200,7 @@ button{font-family:inherit}
 .row .val .veq{margin-right:3px}
 .row .lenin{
   width:52px;height:24px;flex:0 0 auto;border:0;border-bottom:1px dashed #cdd2da;
-  background:transparent;outline:0;text-align:right;padding:0 2px;
+  background:transparent;outline:0;text-align:left;padding:0 3px;
   font-family:inherit;font-size:12.5px;color:#5c636d;
 }
 .row .lenin:focus{border-bottom-color:#2f6bdb;color:#2f6bdb;background:#f5f8ff}
@@ -252,16 +252,80 @@ button{font-family:inherit}
 .row .sub .gtag{
   font-size:12px;line-height:1.55;color:#5f6670;background:#f4f5f7;
   border-radius:6px;padding:2.5px 8px;white-space:nowrap;
+  flex:1 1 auto;min-width:0;
 }
+.row .sub .gtag.wrap{white-space:normal;font-size:11.5px;flex:1 1 auto;min-width:0}
 .row .sub.circ-sub{flex-wrap:wrap;gap:4px 14px}
 .row .sub .circ-row{display:flex;align-items:center;gap:6px}
 .row .sub .ceq{font-size:12px;color:#9aa1ab}
 .row .sub .cirin{
   width:52px;height:22px;flex:0 0 52px;border:0;border-bottom:1px dashed #cdd2da;
-  background:transparent;text-align:right;padding:0 2px;outline:0;
+  background:transparent;text-align:left;padding:0 2px;outline:0;
   font-family:inherit;font-size:12px;color:#5c636d;
 }
 .row .sub .cirin:focus{border-bottom-color:#2f6bdb;color:#2f6bdb;background:#f5f8ff}
+.row .sub .pmode{gap:5px}
+.row .sub .pm{
+  font-family:inherit;font-size:11px;line-height:1;padding:4px 9px;border-radius:10px;
+  border:1px solid #d8dce3;background:#fff;color:#5c636d;cursor:pointer;
+}
+.row .sub .pm.on{background:#2f6bdb;border-color:#2f6bdb;color:#fff}
+.row .sub .pdone{
+  font-family:inherit;font-size:11px;line-height:1;padding:5px 12px;border-radius:11px;
+  border:1px solid #2f6bdb;background:#2f6bdb;color:#fff;cursor:pointer;
+}
+.row .sub .pdone.ghost{background:#fff;color:#2f6bdb}
+.row .sub .pbad{font-size:11px;color:#c0392b}
+.row .sub .plusbtn{
+  flex:0 0 auto;width:22px;height:22px;border-radius:50%;border:1px solid #cfd6e0;
+  background:#fff;color:#5c636d;font-family:inherit;font-size:15px;line-height:1;
+  display:grid;place-items:center;cursor:pointer;padding:0;
+}
+.row .sub .plusbtn:hover{border-color:#2f6bdb;color:#2f6bdb}
+.row .sub .plusbtn:active{background:#eef4ff}
+
+/* ---------- 可拖动小浮层 ---------- */
+.floater{
+  position:fixed;z-index:120;width:200px;background:#fff;border:1px solid #e2e5ea;
+  border-radius:12px;box-shadow:0 14px 40px rgba(20,26,38,.20);font-family:inherit;
+}
+.fl-head{
+  display:flex;align-items:center;gap:6px;padding:8px 6px 4px 11px;
+  cursor:move;touch-action:none;user-select:none;
+}
+.fl-title{flex:1;font-size:12.5px;font-weight:600;color:#20242a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-close{
+  width:22px;height:22px;border:0;border-radius:6px;background:transparent;
+  color:#a4aab3;font-size:15px;line-height:1;cursor:pointer;font-family:inherit;
+}
+.fl-close:hover{background:#f0f2f5;color:#5c636d}
+.fl-body{padding:2px 11px 11px;display:flex;flex-direction:column;gap:5px;max-height:62vh;overflow:auto}
+.floater .circ-row{display:flex;align-items:center;gap:5px}
+.floater .circ-row label{flex:0 0 auto;font-size:12px;color:#7d848d;white-space:nowrap}
+.floater .ceq{flex:0 0 auto;font-size:12px;color:#9aa1ab}
+.floater .cirin{
+  flex:0 0 auto;width:64px;height:22px;border:0;border-bottom:1px dashed #cdd2da;
+  background:transparent;text-align:left;padding:0 3px;outline:0;
+  font-family:inherit;font-size:12px;color:#5c636d;
+}
+.floater .cirin:focus{border-bottom-color:#2f6bdb;color:#2f6bdb;background:#f5f8ff}
+.floater .degsign{font-size:12px;color:#868d96}
+.floater .gtag{
+  font-size:11px;line-height:1.5;color:#5f6670;background:#f4f5f7;
+  border-radius:6px;padding:3px 7px;
+}
+.floater .pbad{font-size:11px;color:#c0392b}
+.floater .pmode{display:flex;align-items:center;gap:5px}
+.floater .pm{
+  font-family:inherit;font-size:11px;line-height:1;padding:4px 9px;border-radius:10px;
+  border:1px solid #d8dce3;background:#fff;color:#5c636d;cursor:pointer;
+}
+.floater .pm.on{background:#2f6bdb;border-color:#2f6bdb;color:#fff}
+.floater .pdone{
+  font-family:inherit;font-size:11px;line-height:1;padding:5px 12px;border-radius:11px;
+  border:1px solid #2f6bdb;background:#2f6bdb;color:#fff;cursor:pointer;
+}
+.floater .pdone.ghost{background:#fff;color:#2f6bdb}
 
 /* 侧栏里的行更紧凑 */
 .app:not(.rows-bottom) .row{grid-template-columns:20px 30px minmax(0,1fr);min-height:46px}
@@ -289,8 +353,8 @@ button{font-family:inherit}
 .app:not(.rows-bottom) .row .sub .circ-row label{flex:0 0 auto;white-space:nowrap;gap:4px}
 .app:not(.rows-bottom) .row .sub .circ-row .ceq{flex:0 0 auto}
 .app:not(.rows-bottom) .row .sub .circ-row .cirin{
-  flex:1 1 auto;width:auto;min-width:34px;text-align:right;margin-left:auto;
-  font-size:10.5px;padding:0 1px;
+  flex:0 0 auto;width:52px;min-width:0;text-align:left;margin-left:0;
+  font-size:11px;padding:0 3px;
 }
 .app:not(.rows-bottom) .row .sub.circ-sub{flex-direction:column;align-items:stretch;gap:1px}
 .app:not(.rows-bottom) .row .sub .cirin{width:34px;flex:0 0 34px;font-size:11px}
@@ -310,6 +374,7 @@ button{font-family:inherit}
 .gtool:active{background:#e6e8eb}
 .gtool.is-on{background:#dfeafa;color:#2f6bdb}
 .gtool svg{width:20px;height:20px}
+.gtool .gchr{font-size:20px;line-height:1;font-weight:500}
 .gsep{width:1px;height:26px;background:#e4e6ea;margin:0 4px}
 .gtool.wide{width:auto;padding:0 11px;font-family:inherit;font-size:12.5px}
 
@@ -398,6 +463,7 @@ button{font-family:inherit}
 /* 数字键盘：两页（数字 / 符号），布局仿手机计算器 */
 .kb-pages{display:block}
 .kbp{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;grid-auto-rows:var(--kh)}
+.kbp[data-page="num"]{grid-template-columns:repeat(6,1fr)}
 .kbp[hidden]{display:none}
 .kpbar{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px}
 .kpbar .key{
@@ -567,14 +633,8 @@ button{font-family:inherit}
     <button class="gtool" data-tool="segment" title="线段" aria-label="线段">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 19l15-14"/><circle cx="4.4" cy="18.8" r="2" fill="currentColor"/><circle cx="19.2" cy="4.6" r="2" fill="currentColor"/></svg>
     </button>
-    <button class="gtool" data-tool="circle" title="圆" aria-label="圆">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="12" r="7.4"/><circle cx="11" cy="12" r="1.9" fill="currentColor"/></svg>
-    </button>
-    <button class="gtool" data-tool="ellipse" title="椭圆（点中心、半轴端点、另一半月轴长度）" aria-label="椭圆">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><ellipse cx="12" cy="12" rx="9" ry="6"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/></svg>
-    </button>
     <button class="gtool" data-tool="angle" title="角" aria-label="角">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 20l14-12"/><path d="M9 20l7-6"/><path d="M9.4 18.4a4 4 0 0 1 2.6-3.6"/></svg>
+      <span class="gchr">∠</span>
     </button>
     <button class="gtool" data-tool="polygon" title="多边形" aria-label="多边形">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l8.2 6-3.1 9.6h-10.2l-3.1-9.6z"/></svg>
@@ -724,6 +784,7 @@ button{font-family:inherit}
         <button class="key" data-ins="8">8</button>
         <button class="key" data-ins="9">9</button>
         <button class="key op" data-ins="/">&divide;</button>
+        <button class="key" data-ins="sqrt(" title="根号">&radic;</button>
         <button class="key fn" data-act="del" title="删除" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5H9l-6 7 6 7h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="M13 9l5 6M18 9l-5 6"/></svg></button>
 
         <button class="key" data-ins="4">4</button>
@@ -731,12 +792,14 @@ button{font-family:inherit}
         <button class="key" data-ins="6">6</button>
         <button class="key op" data-ins="*">&times;</button>
         <button class="key var" data-ins="x">x</button>
+        <button class="key" data-ins="^2" title="平方"><span>a<sup>2</sup></span></button>
 
         <button class="key" data-ins="1">1</button>
         <button class="key" data-ins="2">2</button>
         <button class="key" data-ins="3">3</button>
         <button class="key op" data-ins="-">&minus;</button>
         <button class="key var" data-ins="y">y</button>
+        <button class="key" data-ins=",">,</button>
 
         <button class="key" data-ins="0">0</button>
         <button class="key" data-ins=".">.</button>
@@ -746,6 +809,7 @@ button{font-family:inherit}
         </div>
         <button class="key op" data-ins="+">+</button>
         <button class="key op" data-ins="=">=</button>
+        <button class="key" data-ins="π">&pi;</button>
       </div>
 
       <div class="kbp" data-page="sym" hidden>
@@ -1064,7 +1128,7 @@ const S={
   showGrid:true,showLabels:true,trace:true,
   kbVisible:true,kbMode:'num',sound:false,
   dec:2,
-  geo:{objs:[],tool:'select',pend:[],sel:null,drag:null,detail:false,shape:'poly',pbase:null},
+  geo:{objs:[],tool:'select',pend:[],sel:null,drag:null,detail:false,shape:'poly',pbase:null,tip:null},
   three:{az:-0.62,pitch:0.6,scale:1,view:'3d',rx:5,ry:5,rz:5,
     objs:[],tool:'select',pend:[],sel:null,snap:true,zlevel:0},
   hover:null
@@ -1284,41 +1348,55 @@ function drawHintText(main,sub){
   ctx.restore();
 }
 
+function minorOf(major,unit){
+  /* 小格必须能整除标注格，否则大小格错位，看着就不均匀 */
+  const subs=[5,4,2];
+  for(let i=0;i<subs.length;i++){
+    if(major/subs[i]*unit>=20) return major/subs[i];
+  }
+  return major/2;
+}
 function drawGrid(){
   const u=S.view.unit;
   const x0=worldX(0),x1=worldX(W),y0=worldY(H),y1=worldY(0);
-  const minor=niceStep(26/u),major=pickLabelStep(u,H/2/u);
-  ctx.lineWidth=1;
+  const major=pickLabelStep(u,H/2/u),minor=minorOf(major,u);
+  /* 网格线对齐到物理像素，避免高分屏/缩放后线条忽粗忽细、间距看着不匀 */
+  const dpr=DPR||1,hair=1/dpr;
+  const sn=function(v){ return (Math.round(v*dpr)+0.5)/dpr; };
+  ctx.lineWidth=hair;
   if(S.showGrid){
     ctx.strokeStyle='#e9ebef';
     ctx.beginPath();
     for(let i=Math.ceil(x0/minor);i*minor<=x1;i++){
-      const x=Math.round(toX(i*minor))+0.5;
+      const x=sn(toX(i*minor));
       ctx.moveTo(x,0);ctx.lineTo(x,H);
     }
     for(let j=Math.ceil(y0/minor);j*minor<=y1;j++){
-      const y=Math.round(toY(j*minor))+0.5;
+      const y=sn(toY(j*minor));
       ctx.moveTo(0,y);ctx.lineTo(W,y);
     }
     ctx.stroke();
     ctx.strokeStyle='#dfe2e8';
     ctx.beginPath();
     for(let i=Math.ceil(x0/major);i*major<=x1;i++){
-      const x=Math.round(toX(i*major))+0.5;
+      const x=sn(toX(i*major));
       ctx.moveTo(x,0);ctx.lineTo(x,H);
     }
     for(let j=Math.ceil(y0/major);j*major<=y1;j++){
-      const y=Math.round(toY(j*major))+0.5;
+      const y=sn(toY(j*major));
       ctx.moveTo(0,y);ctx.lineTo(W,y);
     }
     ctx.stroke();
   }
   const ax=toX(0),ay=toY(0);
   ctx.strokeStyle='#17191d';
-  ctx.lineWidth=1.9;
+  const axisPx=Math.max(1,Math.round(1.9*dpr));
+  ctx.lineWidth=axisPx/dpr;
+  const off=(axisPx%2)?0.5:0;
+  const axp=(Math.round(ax*dpr)+off)/dpr, ayp=(Math.round(ay*dpr)+off)/dpr;
   ctx.beginPath();
-  if(ay>=-1&&ay<=H+1){ ctx.moveTo(0,Math.round(ay)+0.5);ctx.lineTo(W,Math.round(ay)+0.5); }
-  if(ax>=-1&&ax<=W+1){ ctx.moveTo(Math.round(ax)+0.5,0);ctx.lineTo(Math.round(ax)+0.5,H); }
+  if(ay>=-1&&ay<=H+1){ ctx.moveTo(0,ayp);ctx.lineTo(W,ayp); }
+  if(ax>=-1&&ax<=W+1){ ctx.moveTo(axp,0);ctx.lineTo(axp,H); }
   ctx.stroke();
   if(S.showLabels) drawTicks(major,ax,ay,x0,x1,y0,y1);
 }
@@ -2992,6 +3070,25 @@ function geoTap(p){
   const g=S.geo;
   if(g.tool==='select'){
     g.pend=[];
+    const hit=geoHitObject(p);
+    g.tip=null;
+    if(hit&&hit.kind==='seg'){
+      const ps=geoSolve(),A=ps[hit.o.a],B=ps[hit.o.b];
+      if(A&&B){
+        if(hit.o.type==='line'){
+          g.tip={text:'直线 '+hit.o.a+hit.o.b,x:p.x,y:p.y};
+        }else{
+          const L=Math.sqrt((B.x-A.x)*(B.x-A.x)+(B.y-A.y)*(B.y-A.y));
+          g.tip={text:'线段 '+hit.o.a+hit.o.b+' = '+len2(L),x:p.x,y:p.y};
+        }
+      }
+    }else if(hit&&hit.kind==='circ'){
+      const ps=geoSolve(),c0=ps[hit.o.c],p0=ps[hit.o.p];
+      if(c0&&p0){
+        const r=Math.sqrt((p0.x-c0.x)*(p0.x-c0.x)+(p0.y-c0.y)*(p0.y-c0.y));
+        g.tip={text:'半径 '+len2(r)+' · 周长 '+len2(2*Math.PI*r),x:p.x,y:p.y};
+      }
+    }
     requestDraw();
     return;
   }
@@ -3032,6 +3129,18 @@ function geoTap(p){
     toast('已作'+kind+'：过 '+pn+' '+(g.tool==='perp'?'垂直于':'平行于')+' '+baseName+'，拖动该点可平移这条线');
     const cap2=$('#caption');
     if(cap2&&S.tab==='geo') cap2.textContent=(g.tool==='perp'?'垂线：先点一条线段或直线，再点一个点，过该点作垂线':'平行线：先点一条线段或直线，再点一个点，过该点作平行线');
+    return;
+  }
+  if(g.tool==='polygon'&&(g.shape||'poly')==='tri'){
+    const o=addPtri(worldX(p.x),worldY(p.y));
+    g.pend=[];
+    g.tip=null;
+    syncGeoRows();
+    const rowEl=rowsEl.querySelector('.row[data-oid="'+o.oid+'"]');
+    const pb=rowEl?rowEl.querySelector('.plusbtn'):null;
+    const tg=rowEl?rowEl.querySelector('.gtag,.pbad'):null;
+    openPtriFloater(o,pb,tg);
+    toast('虚线三角形已放好：点右边的小「+」改边长或角度，改好按「确定形状」');
     return;
   }
   let name=geoHitPoint(p);
@@ -3095,8 +3204,8 @@ function shapeHint(k){
     square:'正方形：点两个相邻顶点',
     rect:'长方形：点两个对角顶点',
     para:'平行四边形：点三个相邻顶点',
-    tri:'三角形：点三个顶点',
-    regpoly:'正多边形：先点中心，再点一个顶点（拖动任一顶点会等比缩放）',
+    tri:'三角形：点一下画布放置，再在右边填三边长，或切成按角度填三个角',
+    regpoly:'正多边形：先点中心，再点一个顶点（拖动任一顶点会等比缩放，右边可改边数和边长）',
     poly:'多边形：连续点若干点，再点回第一个点闭合'
   })[k]||'';
 }
@@ -3161,6 +3270,26 @@ function regPolyList(O,A,n){
     color:geoPickColor('polygon'),label:true,err:null});
   return list;
 }
+function setRegSide(o,s){
+  if(!(s>1e-6)){ toast('边长要大于 0'); return false; }
+  const n=Math.max(3,Math.round(o.reg.n||o.pts.length));
+  const R=s/(2*Math.sin(Math.PI/n));
+  const pts=geoSolve();
+  const c=pts[o.reg.c],a=pts[o.reg.a];
+  if(!c||!a){ toast('中心或第一个顶点还没算出来'); return false; }
+  let A0=null;
+  S.geo.objs.forEach(function(x){ if(!A0&&x.type==='point'&&x.name===o.reg.a) A0=x; });
+  if(!A0||A0.on||A0.dep){ toast('第一个顶点被别的对象约束了，改不了边长'); return false; }
+  let dx=a.x-c.x,dy=a.y-c.y;
+  const L=Math.sqrt(dx*dx+dy*dy);
+  if(L<1e-9){ dx=1;dy=0; }
+  const len=Math.sqrt(dx*dx+dy*dy)||1;
+  A0.x=c.x+dx/len*R;
+  A0.y=c.y+dy/len*R;
+  syncGeoRows();
+  toast('正'+n+'边形的边长改为 '+len2(s));
+  return true;
+}
 function setRegN(o,n){
   n=Math.round(n);
   if(!(n>=3&&n<=20)){ toast('边数请填 3 到 20 之间的整数'); return false; }
@@ -3204,6 +3333,7 @@ function geoObjLabel(o,pts){
     case 'circle': return '圆 '+o.c+o.p;
     case 'ellipse': return '椭圆 '+o.c+o.a+o.b;
     case 'polygon': return (o.reg?('正'+(o.reg.n||o.pts.length)+'边形 '):'多边形 ')+o.pts.join('');
+    case 'ptri': return '三角形';
     case 'angle': return '角 '+o.a+o.v+o.b;
   }
   return '';
@@ -3309,12 +3439,97 @@ function polyInfoText(o,pts){
   return polyName(m.n,m.regular)+' · 周长 '+len2(m.per)+' · 面积 '+len2(m.area);
 }
 
+/* ---------- 参数化三角形：虚线预览，按边长或角度精确定形 ---------- */
+function ptriSides(o){
+  const rad=Math.PI/180,deg=180/Math.PI;
+  if(o.mode==='angle'){
+    let A=+o.A,B=+o.B,C=+o.C;
+    if(!(A>0&&B>0&&C>0)) return null;
+    const sum=A+B+C;
+    A=A*180/sum;B=B*180/sum;C=C*180/sum;
+    const a=+o.aLen;
+    if(!(a>1e-6)) return null;
+    const sa=Math.sin(A*rad);
+    if(sa<1e-9) return null;
+    return {a:a,b:a*Math.sin(B*rad)/sa,c:a*Math.sin(C*rad)/sa,A:A,B:B,C:C};
+  }
+  const a=+o.a,b=+o.b,c=+o.c;
+  if(!(a>1e-6&&b>1e-6&&c>1e-6)) return null;
+  if(a+b<=c+1e-9||a+c<=b+1e-9||b+c<=a+1e-9) return null;
+  const A=Math.acos(clamp((b*b+c*c-a*a)/(2*b*c),-1,1))*deg;
+  const B=Math.acos(clamp((a*a+c*c-b*b)/(2*a*c),-1,1))*deg;
+  return {a:a,b:b,c:c,A:A,B:B,C:180-A-B};
+}
+function ptriVerts(o){
+  const s=ptriSides(o);
+  if(!s) return null;
+  const x=(s.b*s.b+s.c*s.c-s.a*s.a)/(2*s.c);
+  const y=Math.sqrt(Math.max(0,s.b*s.b-x*x));
+  const gx=(s.c+x)/3,gy=y/3;
+  const loc=[[-gx,-gy],[s.c-gx,-gy],[x-gx,y-gy]];
+  const co=Math.cos(o.rot||0),si=Math.sin(o.rot||0);
+  return loc.map(function(q){
+    return {x:(o.cx||0)+q[0]*co-q[1]*si,y:(o.cy||0)+q[0]*si+q[1]*co};
+  });
+}
+function ptriMetrics(o){
+  const s=ptriSides(o);
+  if(!s) return null;
+  const per=s.a+s.b+s.c,h=per/2;
+  const ar=Math.sqrt(Math.max(0,h*(h-s.a)*(h-s.b)*(h-s.c)));
+  return {per:per,area:ar,sides:s};
+}
+function addPtri(cx,cy){
+  const d=3;
+  const o={oid:++idSeq,type:'ptri',cx:cx,cy:cy,rot:0,mode:'side',
+    a:d,b:d,c:d,A:60,B:60,C:60,aLen:d,draft:true,err:null,
+    color:geoPickColor('polygon'),label:true};
+  geoAddObj(o);
+  return o;
+}
+function ptriHit(o,p){
+  const V=ptriVerts(o);
+  if(!V) return false;
+  const q=V.map(function(v){ return {x:toX(v.x),y:toY(v.y)}; });
+  let inside=false;
+  for(let i=0,j=2;i<3;j=i++){
+    if(((q[i].y>p.y)!==(q[j].y>p.y))&&(p.x<(q[j].x-q[i].x)*(p.y-q[i].y)/(q[j].y-q[i].y)+q[i].x)) inside=!inside;
+  }
+  if(inside) return true;
+  for(let i=0;i<3;i++){ if(geoDist2Seg(p,V[i],V[(i+1)%3])<10) return true; }
+  return false;
+}
+
 function drawGeo(){
   const g=S.geo,pts=geoSolve();
   ctx.save();
   // 函数曲线：几何模式下也能把函数画在同一张图上
   S.exprs.forEach(function(ex){
     if(ex.fn&&String(ex.text||'').trim()) drawCurve(ex);
+  });
+  // 参数化三角形（虚线表示还能改数值）
+  g.objs.forEach(function(o){
+    if(o.type!=='ptri') return;
+    const V=ptriVerts(o);
+    if(!V) return;
+    ctx.save();
+    if(o.draft) ctx.setLineDash([7,5]);
+    ctx.beginPath();
+    ctx.moveTo(toX(V[0].x),toY(V[0].y));
+    ctx.lineTo(toX(V[1].x),toY(V[1].y));
+    ctx.lineTo(toX(V[2].x),toY(V[2].y));
+    ctx.closePath();
+    ctx.fillStyle=rgbaOf(o.color,o.draft?0.045:0.10);
+    ctx.fill();
+    ctx.strokeStyle=o.color;ctx.lineWidth=o.draft?1.6:2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    V.forEach(function(v){
+      ctx.beginPath();ctx.arc(toX(v.x),toY(v.y),o.draft?4.6:3.6,0,Math.PI*2);
+      ctx.fillStyle='#fff';ctx.fill();
+      ctx.strokeStyle=o.color;ctx.lineWidth=1.6;ctx.stroke();
+    });
+    ctx.restore();
   });
   // 多边形
   g.objs.forEach(function(o){
@@ -3442,6 +3657,30 @@ function drawGeo(){
     ctx.beginPath();ctx.arc(toX(q.x),toY(q.y),9.5,0,Math.PI*2);
     ctx.strokeStyle='#2f6bdb';ctx.lineWidth=2;ctx.stroke();
   });
+  // 点选工具：点一下线段/圆，就地显示长度、周长
+  if(g.tip){
+    ctx.font='600 12.5px -apple-system,"Segoe UI","PingFang SC",sans-serif';
+    const tw=ctx.measureText(g.tip.text).width;
+    const padX=8,bh=22,bw=tw+padX*2,rr=6;
+    let bx=g.tip.x+14,by=g.tip.y-16-bh;
+    if(bx+bw>W-6) bx=W-6-bw;
+    if(bx<6) bx=6;
+    if(by<6) by=g.tip.y+16;
+    if(by+bh>H-6) by=H-6-bh;
+    ctx.beginPath();
+    ctx.moveTo(bx+rr,by);
+    ctx.arcTo(bx+bw,by,bx+bw,by+bh,rr);
+    ctx.arcTo(bx+bw,by+bh,bx,by+bh,rr);
+    ctx.arcTo(bx,by+bh,bx,by,rr);
+    ctx.arcTo(bx,by,bx+bw,by,rr);
+    ctx.closePath();
+    ctx.fillStyle='rgba(31,36,41,0.92)';
+    ctx.fill();
+    ctx.fillStyle='#fff';
+    ctx.textAlign='left';
+    ctx.textBaseline='middle';
+    ctx.fillText(g.tip.text,bx+padX,by+bh/2+0.5);
+  }
   if(!g.objs.length&&!hasGeoCurves()){
     drawHintText(S.geo.tool==='point'?'点击画布添加点':'选一个工具，在画布上点击作图','下方表达式既可以是函数（sin(x)），也可以是几何对象');
   }
@@ -3480,6 +3719,7 @@ function scheduleCommit(){
   histTimer=setTimeout(commit,450);
 }
 function applySnapshot(str){
+  closeFloater();
   let o;
   try{ o=JSON.parse(str); }catch(err){ return; }
   if(Array.isArray(o)) o={e:o,g:[]};
@@ -3533,7 +3773,7 @@ const ICON_SEG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const ICON_CIRC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="7.6"/></svg>';
 const ICON_ELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="12" rx="9" ry="5.9"/></svg>';
 const ICON_POLY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M12 4.2l7.6 5.4-2.9 8.8H7.3L4.4 9.6z"/></svg>';
-const ICON_ANG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 19l14-12"/><path d="M9 19l7-6"/></svg>';
+const ICON_ANG='<svg viewBox="0 0 24 24"><text x="12" y="18.4" text-anchor="middle" font-size="17" font-weight="600" fill="currentColor" font-family="-apple-system,\'Segoe UI\',sans-serif">∠</text></svg>';
 const ICON_MID='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 18l16-12"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>';
 const ICON_PT='<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4.3" fill="#fff"/><circle cx="12" cy="12" r="7.4" stroke="#fff" stroke-opacity=".55" stroke-width="1.7"/></svg>';
 
@@ -3544,6 +3784,7 @@ function badgeFor(type){
   if(type==='circle') return ICON_CIRC;
   if(type==='ellipse') return ICON_ELL;
   if(type==='polygon') return ICON_POLY;
+  if(type==='ptri') return ICON_POLY;
   if(type==='angle') return ICON_ANG;
   if(type==='mid') return ICON_MID;
   return '';
@@ -3712,14 +3953,195 @@ function openDomSheet(ex,input,btn){
     });
 }
 
+/* ---------- 可拖动小浮层 ---------- */
+var floaterEl=null,floaterDrag=null;
+function closeFloater(){
+  if(floaterEl){ floaterEl.remove();floaterEl=null; }
+  floaterDrag=null;
+}
+function openFloater(title,anchor){
+  closeFloater();
+  const el=document.createElement('div');
+  el.className='floater';
+  const head=document.createElement('div');
+  head.className='fl-head';
+  const tt=document.createElement('span');
+  tt.className='fl-title';
+  tt.textContent=title;
+  const xb=document.createElement('button');
+  xb.type='button';xb.className='fl-close';xb.textContent='×';xb.setAttribute('aria-label','关闭');
+  xb.addEventListener('click',closeFloater);
+  head.appendChild(tt);head.appendChild(xb);
+  const body=document.createElement('div');
+  body.className='fl-body';
+  el.appendChild(head);el.appendChild(body);
+  document.body.appendChild(el);
+  const r=(anchor&&!anchor.getBoundingClientRect&&anchor.left!=null)?anchor:((anchor&&anchor.getBoundingClientRect)?anchor.getBoundingClientRect():null);
+  let left,top;
+  if(r){
+    left=r.left+((r.width||0)-el.offsetWidth)/2;
+    top=(r.top||0)+8;
+  }else{
+    left=window.innerWidth-el.offsetWidth-24;
+    top=120;
+  }
+  if(left<8) left=8;
+  if(left+el.offsetWidth>window.innerWidth-8) left=window.innerWidth-el.offsetWidth-8;
+  if(top<8) top=8;
+  if(top+el.offsetHeight>window.innerHeight-8) top=Math.max(8,window.innerHeight-el.offsetHeight-8);
+  el.style.left=left+'px';
+  el.style.top=top+'px';
+  head.addEventListener('pointerdown',function(e){
+    if(e.target===xb) return;
+    floaterDrag={dx:e.clientX-el.offsetLeft,dy:e.clientY-el.offsetTop};
+    try{ head.setPointerCapture(e.pointerId); }catch(err){}
+    e.preventDefault();
+  });
+  head.addEventListener('pointermove',function(e){
+    if(!floaterDrag) return;
+    const nx=Math.max(4,Math.min(window.innerWidth-el.offsetWidth-4,e.clientX-floaterDrag.dx));
+    const ny=Math.max(4,Math.min(window.innerHeight-el.offsetHeight-4,e.clientY-floaterDrag.dy));
+    el.style.left=nx+'px';
+    el.style.top=ny+'px';
+  });
+  head.addEventListener('pointerup',function(){ floaterDrag=null; });
+  head.addEventListener('pointercancel',function(){ floaterDrag=null; });
+  floaterEl=el;
+  return body;
+}
+function ptriTagText(o){
+  const m=ptriMetrics(o);
+  if(!m) return o.mode==='side'?'三边围不成三角形':'角度不合法';
+  return '周长 '+len2(m.per)+' · 面积 '+len2(m.area)+' · '+fmtNum(m.sides.A,1)+'° '+fmtNum(m.sides.B,1)+'° '+fmtNum(m.sides.C,1)+'°';
+}
+function openPtriFloater(o,anchor,tagEl){
+  let bodyTag=null;
+  const sync=function(){
+    const txt=ptriTagText(o), bad=!ptriSides(o);
+    if(tagEl&&tagEl.isConnected){ tagEl.textContent=txt; tagEl.className=bad?'pbad':'gtag wrap'; }
+    if(bodyTag&&bodyTag.isConnected){ bodyTag.textContent=txt; bodyTag.className=bad?'pbad':'gtag'; }
+  };
+  let rct=null;
+  const cvEl=$('#cv');
+  if(cvEl){
+    const cr=cvEl.getBoundingClientRect();
+    rct={left:cr.left,top:cr.top+30,width:cr.width};
+  }
+  const body=openFloater('三角形 · 改尺寸',rct||anchor);
+  const alive=function(){ return S.geo.objs.indexOf(o)>=0; };
+  function mkNum(text,key,unit){
+    const cr=document.createElement('div');
+    cr.className='circ-row';
+    const lb=document.createElement('label');
+    lb.textContent=text;
+    cr.appendChild(lb);
+    const eq=document.createElement('span');
+    eq.className='ceq';
+    eq.textContent='=';
+    cr.appendChild(eq);
+    const inp=document.createElement('input');
+    inp.type='text';
+    inp.className='cirin';
+    inp.inputMode='decimal';
+    inp.value=fmtNum(+o[key],(key==='A'||key==='B'||key==='C')?1:2);
+    inp.addEventListener('input',function(){
+      if(!alive()){ closeFloater(); return; }
+      const n=parseFloat(normGeoText(inp.value));
+      if(isFinite(n)){ o[key]=n; requestDraw(); sync(); }
+    });
+    inp.addEventListener('keydown',function(ev){
+      if(ev.key==='Enter'){ ev.preventDefault(); inp.blur(); }
+    });
+    inp.addEventListener('blur',function(){
+      if(!alive()){ closeFloater(); return; }
+      if(!ptriSides(o)) toast(o.mode==='side'?'三条边要能围成三角形：任意两边之和大于第三边':'三个角都要大于 0');
+      requestDraw();sync();commit();
+    });
+    cr.appendChild(inp);
+    if(unit){
+      const u=document.createElement('span');
+      u.className='degsign';
+      u.textContent=unit;
+      cr.appendChild(u);
+    }
+    return cr;
+  }
+  function buildBody(){
+    body.innerHTML='';
+    const mr=document.createElement('div');
+    mr.className='pmode';
+    const lbm=document.createElement('label');
+    lbm.textContent='按';
+    mr.appendChild(lbm);
+    [['side','边长'],['angle','角度']].forEach(function(it){
+      const b=document.createElement('button');
+      b.type='button';
+      b.className='pm'+(o.mode===it[0]?' on':'');
+      b.textContent=it[1];
+      b.addEventListener('click',function(){
+        if(!alive()){ closeFloater(); return; }
+        const s=ptriSides(o);
+        if(s){
+          o.a=+s.a.toFixed(4);o.b=+s.b.toFixed(4);o.c=+s.c.toFixed(4);
+          o.A=+s.A.toFixed(2);o.B=+s.B.toFixed(2);o.C=+s.C.toFixed(2);
+          o.aLen=+s.a.toFixed(4);
+        }
+        o.mode=it[0];
+        buildBody();
+        requestDraw();sync();
+      });
+      mr.appendChild(b);
+    });
+    body.appendChild(mr);
+    if(o.mode==='side'){
+      body.appendChild(mkNum('边长 a','a'));
+      body.appendChild(mkNum('边长 b','b'));
+      body.appendChild(mkNum('边长 c','c'));
+    }else{
+      body.appendChild(mkNum('角 A','A','°'));
+      body.appendChild(mkNum('角 B','B','°'));
+      body.appendChild(mkNum('角 C','C','°'));
+      body.appendChild(mkNum('边 a','aLen'));
+    }
+    const br=document.createElement('div');
+    br.className='circ-row';
+    const bt=document.createElement('button');
+    bt.type='button';
+    bt.className='pdone'+(o.draft?'':' ghost');
+    bt.textContent=o.draft?'确定形状':'改尺寸';
+    bt.addEventListener('click',function(){
+      if(!alive()){ closeFloater(); return; }
+      if(o.draft&&!ptriSides(o)){ toast('数值还围不成三角形，先改一下'); return; }
+      o.draft=!o.draft;
+      bt.textContent=o.draft?'确定形状':'改尺寸';
+      bt.className='pdone'+(o.draft?'':' ghost');
+      requestDraw();sync();commit();
+      toast(o.draft?'三角形已变回虚线，可以重新输入':'三角形已确定');
+    });
+    br.appendChild(bt);
+    body.appendChild(br);
+    const tr=document.createElement('div');
+    tr.className='circ-row';
+    const tag=document.createElement('span');
+    tag.className=ptriSides(o)?'gtag':'pbad';
+    tag.textContent=ptriTagText(o);
+    tr.appendChild(tag);
+    bodyTag=tag;
+    body.appendChild(tr);
+  }
+  buildBody();
+}
+
 function openShapeSheet(){
   const items=[
     ['square','正方形','点两个相邻顶点，自动补齐另外两个'],
     ['rect','长方形','点两个对角顶点，自动补齐另外两个'],
     ['para','平行四边形','点三个相邻顶点，自动补齐第四个'],
-    ['tri','三角形','点三个顶点，连成三角形'],
-    ['regpoly','正多边形','先点中心，再点一个顶点，边数可改'],
-    ['poly','任意多边形','连续点若干点，再点回第一个点闭合']
+    ['tri','三角形','点一下放置，再填三边长或三个角精确定形'],
+    ['regpoly','正多边形','先点中心，再点一个顶点，边数和边长都能改'],
+    ['poly','任意多边形','连续点若干点，再点回第一个点闭合'],
+    ['circle','圆','点圆心，再点圆上一点（半径、直径可在右边改）'],
+    ['ellipse','椭圆','点中心、半轴端点，再点另一个半轴端点']
   ];
   const list=items.map(function(it){
     return '<button class="shape-opt'+(S.geo.shape===it[0]?' is-on':'')+'" data-shape="'+it[0]+'">'+
@@ -3732,10 +4154,27 @@ function openShapeSheet(){
     function(sheet){
       Array.from(sheet.querySelectorAll('.shape-opt')).forEach(function(b){
         b.addEventListener('click',function(){
-          S.geo.shape=b.dataset.shape;
+          const sh=b.dataset.shape;
+          if(sh==='circle'||sh==='ellipse'){
+            S.geo.tool=sh;
+            S.geo.shape='poly';
+            S.geo.pend=[];
+            S.geo.pbase=null;
+            Array.from($('#geobar').querySelectorAll('.gtool')).forEach(function(x){
+              x.classList.toggle('is-on',x.dataset.tool==='polygon');
+            });
+            const tip=(sh==='circle')?'圆：先点圆心，再点圆上一点':'椭圆：点中心、半轴端点，再点另一个半轴端点';
+            closeSheet();
+            toast(tip);
+            const capC=$('#caption');
+            if(capC&&S.tab==='geo') capC.textContent=tip;
+            requestDraw();
+            return;
+          }
+          S.geo.shape=sh;
           S.geo.pend=[];
           S.geo.pbase=null;
-          const hint=shapeHint(S.geo.shape);
+          const hint=shapeHint(sh);
           closeSheet();
           toast(hint);
           const cap=$('#caption');
@@ -4142,9 +4581,9 @@ function renderGeoRows(){
     input.spellcheck=false;
     input.autocomplete='off';
     input.setAttribute('autocapitalize','off');
-    if(o.type==='polygon'&&o.reg){
+    if((o.type==='polygon'&&o.reg)||o.type==='ptri'){
       input.readOnly=true;
-      input.title='正多边形跟着中心和第一个顶点走：拖顶点缩放，改边数改角数';
+      input.title=(o.type==='ptri')?'三角形跟着下面的边长/角度走，拖图形可以整体移动':'正多边形跟着中心和第一个顶点走：拖顶点缩放，改边数改角数';
     }
     input.addEventListener('focus',function(){ S.activeId=o.oid;markActive(); });
     input.addEventListener('keydown',function(ev){
@@ -4283,6 +4722,38 @@ function renderGeoRows(){
         inp.addEventListener('blur',function(){ if(!done) apply(); });
         cr.appendChild(inp);
         subR.appendChild(cr);
+        // 边长
+        const pms=polyMetrics(o,geoSolve());
+        const sideNow=pms?pms.sides[0]:0;
+        const crS=document.createElement('div');
+        crS.className='circ-row';
+        const lbS=document.createElement('label');
+        lbS.appendChild(document.createTextNode('边长'));
+        crS.appendChild(lbS);
+        const eqS=document.createElement('span');
+        eqS.className='ceq';
+        eqS.textContent='=';
+        crS.appendChild(eqS);
+        const inpS=document.createElement('input');
+        inpS.type='text';
+        inpS.className='cirin';
+        inpS.inputMode='decimal';
+        inpS.value=len2(sideNow);
+        inpS.title='改边长：整个正多边形按比例缩放';
+        let doneS=false;
+        const applyS=function(){
+          if(doneS) return;
+          const s=parseFloat(normGeoText(inpS.value));
+          if(!isFinite(s)){ toast('边长要填一个数'); inpS.value=len2(sideNow); return; }
+          doneS=true;
+          if(!setRegSide(o,s)){ doneS=false; inpS.value=len2(sideNow); }
+        };
+        inpS.addEventListener('keydown',function(ev){
+          if(ev.key==='Enter'){ ev.preventDefault(); applyS(); inpS.blur(); }
+        });
+        inpS.addEventListener('blur',function(){ if(!doneS) applyS(); });
+        crS.appendChild(inpS);
+        subR.appendChild(crS);
         row.appendChild(subR);
       }
       const info=polyInfoText(o,geoSolve());
@@ -4295,6 +4766,22 @@ function renderGeoRows(){
         sub.appendChild(tag);
         row.appendChild(sub);
       }
+    }else if(o.type==='ptri'){
+      const sub=document.createElement('div');
+      sub.className='sub';
+      const tag=document.createElement('span');
+      tag.className=ptriSides(o)?'gtag wrap':'pbad';
+      tag.style.flex='1 1 auto';
+      tag.textContent=ptriTagText(o);
+      sub.appendChild(tag);
+      const pb=document.createElement('button');
+      pb.type='button';
+      pb.className='plusbtn';
+      pb.textContent='+';
+      pb.title='改边长 / 角度';
+      pb.addEventListener('click',function(){ openPtriFloater(o,pb,tag); });
+      sub.appendChild(pb);
+      row.appendChild(sub);
     }else if(o.type==='circle'){
       const ptsC=geoSolve();
       const c0=ptsC[o.c],p0=ptsC[o.p];
@@ -4563,6 +5050,7 @@ function geoRemoveExpr(id){
   renderRows();refreshErrBar();requestDraw();commit();
 }
 function geoRemoveObj(oid){
+  closeFloater();
   const o=S.geo.objs.filter(function(x){ return x.oid===oid; })[0];
   if(!o) return;
   const kill={};
@@ -5000,6 +5488,7 @@ const CAPTIONS={
 };
 function setTab(tab){
   if(tab===S.tab) return;
+  closeFloater();
   S.tab=tab;
   Array.from(document.querySelectorAll('.tab')).forEach(function(b){
     const on=b.dataset.tab===tab;
@@ -5052,6 +5541,17 @@ cv.addEventListener('pointerdown',function(e){
       act={type:'pt',name:hit,moved:0};
       requestDraw();
       return;
+    }
+    if(S.geo.tool==='select'){
+      let tri=null;
+      S.geo.objs.forEach(function(x){ if(!tri&&x.type==='ptri'&&ptriHit(x,p)) tri=x; });
+      if(tri){
+        S.activeId=tri.oid;
+        markActive();
+        act={type:'ptri',oid:tri.oid,moved:0,sx:p.x,sy:p.y,wx:worldX(p.x),wy:worldY(p.y)};
+        requestDraw();
+        return;
+      }
     }
   }
   if(S.tab==='three'){
@@ -5115,6 +5615,19 @@ cv.addEventListener('pointermove',function(e){
     }
     return;
   }
+  if(act&&act.type==='ptri'){
+    let o=null;
+    S.geo.objs.forEach(function(x){ if(!o&&x.oid===act.oid) o=x; });
+    if(o){
+      const wx=worldX(p.x),wy=worldY(p.y);
+      o.cx+=(wx-act.wx);
+      o.cy+=(wy-act.wy);
+      act.moved=(act.moved||0)+Math.abs(wx-act.wx)+Math.abs(wy-act.wy);
+      act.wx=wx;act.wy=wy;
+      requestDraw();
+    }
+    return;
+  }
   if(act&&act.type==='pt'){
     const o=S.geo.objs.filter(function(x){ return x.type==='point'&&x.name===act.name; })[0];
     if(o&&o.dep&&o.dep.k==='reg'){
@@ -5139,7 +5652,21 @@ cv.addEventListener('pointermove',function(e){
       return;
     }
     if(o&&!(o.dep&&o.dep.k==='mid')){
-      o.x=worldX(p.x);o.y=worldY(p.y);
+      const nx=worldX(p.x),ny=worldY(p.y);
+      const dx=nx-o.x,dy=ny-o.y;
+      o.x=nx;o.y=ny;
+      // 拖圆心（或椭圆中心）：整体平移，半径/半轴不变——把圆上的定义点一起挪走
+      if(dx||dy){
+        const movePt=function(nm){
+          S.geo.objs.forEach(function(x){
+            if(x.type==='point'&&x.name===nm&&!x.on&&!x.dep){ x.x+=dx;x.y+=dy; }
+          });
+        };
+        S.geo.objs.forEach(function(x){
+          if(x.type==='circle'&&x.c===o.name) movePt(x.p);
+          else if(x.type==='ellipse'&&x.c===o.name){ movePt(x.a); movePt(x.b); }
+        });
+      }
       act.moved=(act.moved||0)+1;
       requestDraw();
       return;
@@ -5160,6 +5687,16 @@ function endPointer(e){
   ptrs.delete(e.pointerId);
   if(was&&was.type==='pt'){
     if(was.moved){ renderGeoRows(); commit(); }
+  }
+  if(was&&was.type==='ptri'){
+    if((was.moved||0)>0.02){ renderGeoRows(); commit(); }
+    else{
+      let tri=null;
+      S.geo.objs.forEach(function(x){ if(!tri&&x.oid===was.oid) tri=x; });
+      const m=tri?ptriMetrics(tri):null;
+      if(m) S.geo.tip={text:'三角形 周长 '+len2(m.per)+' · 面积 '+len2(m.area),x:was.sx,y:was.sy};
+      requestDraw();
+    }
   }
   if(was&&was.type==='t3pt'){
     if(was.moved){ render3dRows(); commit(); }
@@ -5283,13 +5820,14 @@ function bindUI(){
       S.geo.tool=b.dataset.tool;
       S.geo.pend=[];
       S.geo.pbase=null;
+      S.geo.tip=null;
       Array.from($('#geobar').querySelectorAll('.gtool')).forEach(function(x){
         x.classList.toggle('is-on',x===b);
       });
       requestDraw();
       if(b.dataset.tool==='polygon'){ openShapeSheet(null); return; }
       const tip={
-        select:'点选拖动：拖动已有的点改变图形',
+        select:'点选拖动：拖动已有的点改变图形，点一下线段看长度、点一下圆看周长',
         point:'点工具：点击画布添加点',
         segment:'线段：依次点两个点',
         circle:'圆：先点圆心，再点圆上一点',
