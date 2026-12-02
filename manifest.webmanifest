@@ -1,5 +1,5 @@
 {
-  "id": "/fnplot/app-fnplot/",
+  "id": "./",
   "name": "函数图像绘制器",
   "short_name": "函数图像",
   "description": "函数图像、立体几何（3D）与平面几何作图三合一",
