@@ -1,4 +1,4 @@
-const CACHE = 'fnplot-v5';
+const CACHE = 'fnplot-v6';
 const ASSETS = [
   './',
   './index.html',

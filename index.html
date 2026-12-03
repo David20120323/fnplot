@@ -648,7 +648,7 @@ button{font-family:inherit}
     <button class="gtool" data-tool="midpoint" title="两点中点" aria-label="两点中点">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 18l16-12"/><circle cx="4.6" cy="17.6" r="1.9" fill="currentColor"/><circle cx="18.8" cy="4.6" r="1.9" fill="currentColor"/><circle cx="11.8" cy="11.2" r="2.7" fill="currentColor"/></svg>
     </button>
-    <button class="gtool" data-tool="onobj" title="对象上的点（可沿函数、线段或圆滑动）" aria-label="对象上的点">
+    <button class="gtool" data-tool="onobj" title="对象上的点（可沿函数、线段、圆或椭圆滑动）" aria-label="对象上的点">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 16.5c3.4 0 3.4-8 8-8s4.4 8 8 4"/><circle cx="11" cy="8.5" r="3" fill="currentColor" fill-opacity=".85" stroke="none"/></svg>
     </button>
   </div>
@@ -2809,8 +2809,17 @@ function geoSolve(){
             const ang=(typeof o.on.ang==='number')?o.on.ang:0;
             pts[o.name]={x:c0.x+r*Math.cos(ang),y:c0.y+r*Math.sin(ang)};
           }
-        }else if(o.on.k==='curve'){
-          const ex=geoExById(o.on.id);
+        }else if(o.on.k==='ell'){
+          const c0=pts[o.on.c],a0=pts[o.on.a],b0=pts[o.on.b];
+          if(c0&&a0&&b0){
+            const ra=Math.sqrt((a0.x-c0.x)*(a0.x-c0.x)+(a0.y-c0.y)*(a0.y-c0.y));
+            const rb=Math.sqrt((b0.x-c0.x)*(b0.x-c0.x)+(b0.y-c0.y)*(b0.y-c0.y));
+            const ang=Math.atan2(a0.y-c0.y,a0.x-c0.x);
+            const th=(typeof o.on.t==='number')?o.on.t:0;
+            const uu=ra*Math.cos(th),vv=rb*Math.sin(th);
+            pts[o.name]={x:c0.x+uu*Math.cos(ang)-vv*Math.sin(ang),y:c0.y+uu*Math.sin(ang)+vv*Math.cos(ang)};
+          }
+        }else if(o.on.k==='curve'){          const ex=geoExById(o.on.id);
           if(ex&&ex.fn){
             const xv=(typeof o.on.x==='number')?o.on.x:0;
             let y;
@@ -2985,6 +2994,26 @@ function geoHitObject(p,pts){
     const dd=Math.abs(Math.sqrt((p.x-cx)*(p.x-cx)+(p.y-cy)*(p.y-cy))-r);
     if(dd<bd){ bd=dd;best={kind:'circ',o:o}; }
   });
+  // 椭圆：命中椭圆弧（按局部坐标归一化后取最近点）
+  S.geo.objs.forEach(function(o){
+    if(o.type!=='ellipse') return;
+    const c=pts[o.c],a=pts[o.a],b=pts[o.b];
+    if(!c||!a||!b) return;
+    const ra=Math.sqrt((a.x-c.x)*(a.x-c.x)+(a.y-c.y)*(a.y-c.y));
+    const rb=Math.sqrt((b.x-c.x)*(b.x-c.x)+(b.y-c.y)*(b.y-c.y));
+    if(ra<1e-9||rb<1e-9) return;
+    const ang=Math.atan2(a.y-c.y,a.x-c.x);
+    const wx=worldX(p.x)-c.x,wy=worldY(p.y)-c.y;
+    const co=Math.cos(-ang),si=Math.sin(-ang);
+    const u=wx*co-wy*si,v=wx*si+wy*co;
+    const n=Math.sqrt((u/ra)*(u/ra)+(v/rb)*(v/rb));
+    if(n<1e-9) return;
+    const qu=u/n,qv=v/n;
+    const co2=Math.cos(ang),si2=Math.sin(ang);
+    const nx=qu*co2-qv*si2+c.x,ny=qu*si2+qv*co2+c.y;
+    const de=Math.sqrt((toX(nx)-p.x)*(toX(nx)-p.x)+(toY(ny)-p.y)*(toY(ny)-p.y));
+    if(de<bd){ bd=de;best={kind:'ell',o:o}; }
+  });
   S.exprs.forEach(function(ex){
     if(!ex.fn||!String(ex.text||'').trim()) return;
     const wx=worldX(p.x),d0=ex.dom||{};
@@ -3026,6 +3055,22 @@ function geoAddPointOn(hit,p){
       label:true,color:geoPointColor(),err:null});
     return;
   }
+  if(hit.kind==='ell'){
+    const o=hit.o,c=pts[o.c],a=pts[o.a],b=pts[o.b];
+    if(!c||!a||!b) return;
+    const ra=Math.sqrt((a.x-c.x)*(a.x-c.x)+(a.y-c.y)*(a.y-c.y));
+    const rb=Math.sqrt((b.x-c.x)*(b.x-c.x)+(b.y-c.y)*(b.y-c.y));
+    if(ra<1e-9||rb<1e-9) return;
+    const ang=Math.atan2(a.y-c.y,a.x-c.x);
+    const wx=worldX(p.x)-c.x,wy=worldY(p.y)-c.y;
+    const co=Math.cos(-ang),si=Math.sin(-ang);
+    const u=wx*co-wy*si,v=wx*si+wy*co;
+    const t=Math.atan2(v/rb,u/ra);
+    geoAddObj({oid:++idSeq,type:'point',name:geoNextName(),dep:null,
+      on:{k:'ell',c:o.c,a:o.a,b:o.b,t:t},
+      label:true,color:geoPointColor(),err:null});
+    return;
+  }
   const seg=hit.o,a=pts[seg.a],b=pts[seg.b];
   if(!a||!b) return;
   const ax=toX(a.x),ay=toY(a.y),bx=toX(b.x),by=toY(b.y);
@@ -3049,8 +3094,18 @@ function geoDragOnObj(o,px,py,pts){
     const c=pts[o.on.c],r0=pts[o.on.p];
     if(!c||!r0) return;
     o.on.ang=Math.atan2(worldY(py)-c.y,worldX(px)-c.x);
+  }else if(o.on.k==='ell'){
+    const c=pts[o.on.c],a=pts[o.on.a],b=pts[o.on.b];
+    if(!c||!a||!b) return;
+    const ra=Math.sqrt((a.x-c.x)*(a.x-c.x)+(a.y-c.y)*(a.y-c.y));
+    const rb=Math.sqrt((b.x-c.x)*(b.x-c.x)+(b.y-c.y)*(b.y-c.y));
+    if(ra<1e-9||rb<1e-9) return;
+    const ang=Math.atan2(a.y-c.y,a.x-c.x);
+    const wx=worldX(px)-c.x,wy=worldY(py)-c.y;
+    const co=Math.cos(-ang),si=Math.sin(-ang);
+    const u=wx*co-wy*si,v=wx*si+wy*co;
+    o.on.t=Math.atan2(v/rb,u/ra);
   }else if(o.on.k==='curve'){
-    const ex=geoExById(o.on.id);
     if(!ex||!ex.fn) return;
     let xv=worldX(px);
     const d=ex.dom||{};
@@ -3094,7 +3149,7 @@ function geoTap(p){
   }
   if(g.tool==='onobj'){
     const hit=geoHitObject(p);
-    if(!hit){ toast('点一下函数曲线或线段'); return; }
+    if(!hit){ toast('点一下函数曲线、线段、圆或椭圆'); return; }
     geoAddPointOn(hit,p);
     g.pend=[];
     syncGeoRows();
@@ -3131,16 +3186,19 @@ function geoTap(p){
     if(cap2&&S.tab==='geo') cap2.textContent=(g.tool==='perp'?'垂线：先点一条线段或直线，再点一个点，过该点作垂线':'平行线：先点一条线段或直线，再点一个点，过该点作平行线');
     return;
   }
-  if(g.tool==='polygon'&&(g.shape||'poly')==='tri'){
-    const o=addPtri(worldX(p.x),worldY(p.y));
+  if(g.tool==='polygon'&&['tri','square','rect','para'].indexOf(g.shape||'poly')>=0){
+    const shape=g.shape||'tri';
+    const o=(shape==='tri')?addPtri(worldX(p.x),worldY(p.y)):addPquad(shape,worldX(p.x),worldY(p.y));
     g.pend=[];
     g.tip=null;
     syncGeoRows();
     const rowEl=rowsEl.querySelector('.row[data-oid="'+o.oid+'"]');
     const pb=rowEl?rowEl.querySelector('.plusbtn'):null;
     const tg=rowEl?rowEl.querySelector('.gtag,.pbad'):null;
-    openPtriFloater(o,pb,tg);
-    toast('虚线三角形已放好：点右边的小「+」改边长或角度，改好按「确定形状」');
+    if(shape==='tri') openPtriFloater(o,pb,tg); else openPquadFloater(o,pb,tg);
+    toast(shape==='tri'
+      ?'虚线三角形已放好：点右边的小「+」改边长或角度，改好按「确定形状」'
+      :'虚线'+pquadName(o)+'已放好：点右边的小「+」改尺寸，改好按「确定形状」');
     return;
   }
   let name=geoHitPoint(p);
@@ -3201,9 +3259,9 @@ function geoTap(p){
 
 function shapeHint(k){
   return ({
-    square:'正方形：点两个相邻顶点',
-    rect:'长方形：点两个对角顶点',
-    para:'平行四边形：点三个相邻顶点',
+    square:'正方形：点一下画布放置虚线方块，再在右边改边长、按「确定形状」',
+    rect:'长方形：点一下画布放置虚线长方形，再在右边改宽高、按「确定形状」',
+    para:'平行四边形：点一下画布放置虚线平行四边形，再在右边改底边、斜边和夹角，按「确定形状」',
     tri:'三角形：点一下画布放置，再在右边填三边长，或切成按角度填三个角',
     regpoly:'正多边形：先点中心，再点一个顶点（拖动任一顶点会等比缩放，右边可改边数和边长）',
     poly:'多边形：连续点若干点，再点回第一个点闭合'
@@ -3321,6 +3379,7 @@ function geoObjLabel(o,pts){
       if(o.on){
         if(o.on.k==='seg') return o.name+' = on(segment('+o.on.a+','+o.on.b+'))';
         if(o.on.k==='circ') return o.name+' = on(circle('+o.on.c+','+o.on.p+'))';
+        if(o.on.k==='ell') return o.name+' = on(ellipse('+o.on.c+','+o.on.a+','+o.on.b+'))';
         return o.name+' = on('+(o.on.ref||'')+')';
       }
       if(o.dep&&o.dep.k==='mid') return 'midpoint('+o.dep.a+','+o.dep.b+')';
@@ -3334,6 +3393,7 @@ function geoObjLabel(o,pts){
     case 'ellipse': return '椭圆 '+o.c+o.a+o.b;
     case 'polygon': return (o.reg?('正'+(o.reg.n||o.pts.length)+'边形 '):'多边形 ')+o.pts.join('');
     case 'ptri': return '三角形';
+    case 'pquad': return pquadName(o);
     case 'angle': return '角 '+o.a+o.v+o.b;
   }
   return '';
@@ -3500,6 +3560,79 @@ function ptriHit(o,p){
   return false;
 }
 
+/* ---------- 参数化正方形 / 长方形 / 平行四边形：虚线预览，确定后顶点都是点 ---------- */
+function pquadName(o){
+  return o.shape==='square'?'正方形':(o.shape==='rect'?'长方形':'平行四边形');
+}
+function pquadParams(o){
+  const w=+o.w;
+  const h=(o.shape==='square')?+o.w:+o.h;
+  if(!(w>1e-6)||!(h>1e-6)) return null;
+  const skew=(o.shape==='para')?(+o.skew||60):90;
+  if(o.shape==='para'&&!(skew>1&&skew<179)) return null;
+  return {w:w,h:h,skew:skew};
+}
+function pquadVerts(o){
+  const s=pquadParams(o);
+  if(!s) return null;
+  const w=s.w,h=s.h;
+  let loc;
+  if(o.shape==='para'){
+    const th=s.skew*Math.PI/180;
+    const vx=Math.cos(th)*h,vy=Math.sin(th)*h;
+    const cx0=(w+vx)/2,cy0=vy/2;
+    loc=[[0,0],[w,0],[w+vx,vy],[vx,vy]].map(function(q){ return [q[0]-cx0,q[1]-cy0]; });
+  }else{
+    loc=[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]];
+  }
+  const co=Math.cos(o.rot||0),si=Math.sin(o.rot||0);
+  return loc.map(function(q){
+    return {x:(o.cx||0)+q[0]*co-q[1]*si,y:(o.cy||0)+q[0]*si+q[1]*co};
+  });
+}
+function pquadMetrics(o){
+  const s=pquadParams(o);
+  if(!s) return null;
+  const sinv=(o.shape==='para')?Math.sin(s.skew*Math.PI/180):1;
+  return {per:2*(s.w+s.h),area:s.w*s.h*sinv,params:s};
+}
+function addPquad(shape,cx,cy){
+  const o={oid:++idSeq,type:'pquad',shape:shape,cx:cx,cy:cy,rot:0,
+    w:(shape==='rect'||shape==='para')?4:3,h:3,skew:60,draft:true,err:null,
+    color:geoPickColor('polygon'),label:true};
+  geoAddObj(o);
+  return o;
+}
+function pquadHit(o,p){
+  const V=pquadVerts(o);
+  if(!V) return false;
+  const q=V.map(function(v){ return {x:toX(v.x),y:toY(v.y)}; });
+  let inside=false;
+  for(let i=0,j=q.length-1;i<q.length;j=i++){
+    if(((q[i].y>p.y)!==(q[j].y>p.y))&&(p.x<(q[j].x-q[i].x)*(p.y-q[i].y)/(q[j].y-q[i].y)+q[i].x)) inside=!inside;
+  }
+  if(inside) return true;
+  for(let i=0;i<q.length;i++){ if(geoDist2Seg(p,V[i],V[(i+1)%q.length])<10) return true; }
+  return false;
+}
+function pquadTagText(o){
+  const m=pquadMetrics(o);
+  if(!m) return '边长和夹角都要大于 0';
+  let txt=pquadName(o)+' · 周长 '+len2(m.per)+' · 面积 '+len2(m.area);
+  if(o.shape==='para') txt+=' · 夹角 '+fmtNum(m.params.skew,1)+'°';
+  return txt;
+}
+function pquadCommit(o){
+  const V=pquadVerts(o);
+  if(!V){ toast('尺寸不对，先改一下再确定'); return false; }
+  const names=V.map(function(v){ return geoAddPoint(v.x,v.y); });
+  const nid=++idSeq;
+  S.geo.objs=S.geo.objs.filter(function(x){ return x.oid!==o.oid; });
+  geoAddObj({oid:nid,type:'polygon',pts:names,color:o.color,label:true,err:null});
+  toast('已生成'+pquadName(o)+' '+names.join('')+'：四个顶点都是点，可以直接拖动');
+  return true;
+}
+
 function drawGeo(){
   const g=S.geo,pts=geoSolve();
   ctx.save();
@@ -3507,17 +3640,16 @@ function drawGeo(){
   S.exprs.forEach(function(ex){
     if(ex.fn&&String(ex.text||'').trim()) drawCurve(ex);
   });
-  // 参数化三角形（虚线表示还能改数值）
+  // 参数化三角形 / 正方形 / 长方形 / 平行四边形（虚线表示还能改数值）
   g.objs.forEach(function(o){
-    if(o.type!=='ptri') return;
-    const V=ptriVerts(o);
+    if(o.type!=='ptri'&&o.type!=='pquad') return;
+    const V=(o.type==='ptri')?ptriVerts(o):pquadVerts(o);
     if(!V) return;
     ctx.save();
     if(o.draft) ctx.setLineDash([7,5]);
     ctx.beginPath();
     ctx.moveTo(toX(V[0].x),toY(V[0].y));
-    ctx.lineTo(toX(V[1].x),toY(V[1].y));
-    ctx.lineTo(toX(V[2].x),toY(V[2].y));
+    for(let i=1;i<V.length;i++) ctx.lineTo(toX(V[i].x),toY(V[i].y));
     ctx.closePath();
     ctx.fillStyle=rgbaOf(o.color,o.draft?0.045:0.10);
     ctx.fill();
@@ -3785,6 +3917,7 @@ function badgeFor(type){
   if(type==='ellipse') return ICON_ELL;
   if(type==='polygon') return ICON_POLY;
   if(type==='ptri') return ICON_POLY;
+  if(type==='pquad') return ICON_POLY;
   if(type==='angle') return ICON_ANG;
   if(type==='mid') return ICON_MID;
   return '';
@@ -4132,11 +4265,102 @@ function openPtriFloater(o,anchor,tagEl){
   buildBody();
 }
 
+function openPquadFloater(o,anchor,tagEl){
+  let bodyTag=null;
+  const sync=function(){
+    const txt=pquadTagText(o),bad=!pquadParams(o);
+    if(tagEl&&tagEl.isConnected){ tagEl.textContent=txt; tagEl.className=bad?'pbad':'gtag wrap'; }
+    if(bodyTag&&bodyTag.isConnected){ bodyTag.textContent=txt; bodyTag.className=bad?'pbad':'gtag'; }
+  };
+  let rct=null;
+  const cvEl=$('#cv');
+  if(cvEl){
+    const cr=cvEl.getBoundingClientRect();
+    rct={left:cr.left,top:cr.top+30,width:cr.width};
+  }
+  const body=openFloater(pquadName(o)+' · 改尺寸',rct||anchor);
+  const alive=function(){ return S.geo.objs.indexOf(o)>=0; };
+  function mkNum(text,key,unit){
+    const cr=document.createElement('div');
+    cr.className='circ-row';
+    const lb=document.createElement('label');
+    lb.textContent=text;
+    cr.appendChild(lb);
+    const eq=document.createElement('span');
+    eq.className='ceq';
+    eq.textContent='=';
+    cr.appendChild(eq);
+    const inp=document.createElement('input');
+    inp.type='text';
+    inp.className='cirin';
+    inp.inputMode='decimal';
+    inp.value=fmtNum(+o[key],unit?1:2);
+    inp.addEventListener('input',function(){
+      if(!alive()){ closeFloater(); return; }
+      const n=parseFloat(normGeoText(inp.value));
+      if(isFinite(n)){ o[key]=n; requestDraw(); sync(); }
+    });
+    inp.addEventListener('keydown',function(ev){
+      if(ev.key==='Enter'){ ev.preventDefault(); inp.blur(); }
+    });
+    inp.addEventListener('blur',function(){
+      if(!alive()){ closeFloater(); return; }
+      if(!pquadParams(o)) toast('边长要大于 0'+(o.shape==='para'?'，夹角要在 0 到 180 度之间':''));
+      requestDraw();sync();commit();
+    });
+    cr.appendChild(inp);
+    if(unit){
+      const u=document.createElement('span');
+      u.className='degsign';
+      u.textContent=unit;
+      cr.appendChild(u);
+    }
+    return cr;
+  }
+  function buildBody(){
+    body.innerHTML='';
+    if(o.shape==='square'){
+      body.appendChild(mkNum('边长','w'));
+    }else{
+      body.appendChild(mkNum(o.shape==='para'?'底边':'宽','w'));
+      body.appendChild(mkNum(o.shape==='para'?'斜边':'高','h'));
+      if(o.shape==='para') body.appendChild(mkNum('夹角','skew','°'));
+    }
+    const br=document.createElement('div');
+    br.className='circ-row';
+    const bt=document.createElement('button');
+    bt.type='button';
+    bt.className='pdone';
+    bt.textContent='确定形状';
+    bt.addEventListener('click',function(){
+      if(!alive()){ closeFloater(); return; }
+      if(!pquadParams(o)){ toast('尺寸不对，先改一下'); return; }
+      if(pquadCommit(o)){
+        closeFloater();
+        renderGeoRows();
+        requestDraw();
+        commit();
+      }
+    });
+    br.appendChild(bt);
+    body.appendChild(br);
+    const tr=document.createElement('div');
+    tr.className='circ-row';
+    const tag=document.createElement('span');
+    tag.className=pquadParams(o)?'gtag':'pbad';
+    tag.textContent=pquadTagText(o);
+    tr.appendChild(tag);
+    bodyTag=tag;
+    body.appendChild(tr);
+  }
+  buildBody();
+}
+
 function openShapeSheet(){
   const items=[
-    ['square','正方形','点两个相邻顶点，自动补齐另外两个'],
-    ['rect','长方形','点两个对角顶点，自动补齐另外两个'],
-    ['para','平行四边形','点三个相邻顶点，自动补齐第四个'],
+    ['square','正方形','点一下放虚线方块，改好边长再确定，四个顶点都会生成点'],
+    ['rect','长方形','点一下放虚线长方形，改好宽高再确定，四个顶点都会生成点'],
+    ['para','平行四边形','点一下放虚线平行四边形，改底边、斜边和夹角再确定'],
     ['tri','三角形','点一下放置，再填三边长或三个角精确定形'],
     ['regpoly','正多边形','先点中心，再点一个顶点，边数和边长都能改'],
     ['poly','任意多边形','连续点若干点，再点回第一个点闭合'],
@@ -4581,9 +4805,10 @@ function renderGeoRows(){
     input.spellcheck=false;
     input.autocomplete='off';
     input.setAttribute('autocapitalize','off');
-    if((o.type==='polygon'&&o.reg)||o.type==='ptri'){
+    if((o.type==='polygon'&&o.reg)||o.type==='ptri'||o.type==='pquad'){
       input.readOnly=true;
-      input.title=(o.type==='ptri')?'三角形跟着下面的边长/角度走，拖图形可以整体移动':'正多边形跟着中心和第一个顶点走：拖顶点缩放，改边数改角数';
+      input.title=(o.type==='ptri')?'三角形跟着下面的边长/角度走，拖图形可以整体移动'
+        :(o.type==='pquad'?'方形跟着下面的尺寸走，拖图形可以整体移动':'正多边形跟着中心和第一个顶点走：拖顶点缩放，改边数改角数');
     }
     input.addEventListener('focus',function(){ S.activeId=o.oid;markActive(); });
     input.addEventListener('keydown',function(ev){
@@ -4766,20 +4991,21 @@ function renderGeoRows(){
         sub.appendChild(tag);
         row.appendChild(sub);
       }
-    }else if(o.type==='ptri'){
+    }else if(o.type==='ptri'||o.type==='pquad'){
+      const isTri=(o.type==='ptri');
       const sub=document.createElement('div');
       sub.className='sub';
       const tag=document.createElement('span');
-      tag.className=ptriSides(o)?'gtag wrap':'pbad';
+      tag.className=(isTri?ptriSides(o):pquadParams(o))?'gtag wrap':'pbad';
       tag.style.flex='1 1 auto';
-      tag.textContent=ptriTagText(o);
+      tag.textContent=(isTri?ptriTagText(o):pquadTagText(o));
       sub.appendChild(tag);
       const pb=document.createElement('button');
       pb.type='button';
       pb.className='plusbtn';
       pb.textContent='+';
-      pb.title='改边长 / 角度';
-      pb.addEventListener('click',function(){ openPtriFloater(o,pb,tag); });
+      pb.title=isTri?'改边长 / 角度':'改尺寸';
+      pb.addEventListener('click',function(){ if(isTri) openPtriFloater(o,pb,tag); else openPquadFloater(o,pb,tag); });
       sub.appendChild(pb);
       row.appendChild(sub);
     }else if(o.type==='circle'){
@@ -5028,6 +5254,7 @@ function geoRefs(o){
   if(o.type==='point'){
     if(o.on&&o.on.k==='seg') return [o.on.a,o.on.b];
     if(o.on&&o.on.k==='circ') return [o.on.c,o.on.p];
+    if(o.on&&o.on.k==='ell') return [o.on.c,o.on.a,o.on.b];
     if(o.dep&&o.dep.k==='reg') return [o.dep.c,o.dep.a];
     return o.dep?[o.dep.a,o.dep.b]:[];
   }
@@ -5091,6 +5318,14 @@ function geoRemoveObj(oid){
       if(x.type!=='point'||!x.on||x.on.k!=='circ') return;
       const dead=S.geo.objs.some(function(s){
         return kill[s.oid]&&s.type==='circle'&&s.c===x.on.c&&s.p===x.on.p;
+      });
+      if(dead){ kill[x.oid]=1;gone[x.name]=1;changed=true; }
+    });
+    S.geo.objs.forEach(function(x){
+      if(kill[x.oid]) return;
+      if(x.type!=='point'||!x.on||x.on.k!=='ell') return;
+      const dead=S.geo.objs.some(function(s){
+        return kill[s.oid]&&s.type==='ellipse'&&s.c===x.on.c&&s.a===x.on.a&&s.b===x.on.b;
       });
       if(dead){ kill[x.oid]=1;gone[x.name]=1;changed=true; }
     });
@@ -5552,6 +5787,15 @@ cv.addEventListener('pointerdown',function(e){
         requestDraw();
         return;
       }
+      let quad=null;
+      S.geo.objs.forEach(function(x){ if(!quad&&x.type==='pquad'&&pquadHit(x,p)) quad=x; });
+      if(quad){
+        S.activeId=quad.oid;
+        markActive();
+        act={type:'pquad',oid:quad.oid,moved:0,sx:p.x,sy:p.y,wx:worldX(p.x),wy:worldY(p.y)};
+        requestDraw();
+        return;
+      }
     }
   }
   if(S.tab==='three'){
@@ -5616,6 +5860,19 @@ cv.addEventListener('pointermove',function(e){
     return;
   }
   if(act&&act.type==='ptri'){
+    let o=null;
+    S.geo.objs.forEach(function(x){ if(!o&&x.oid===act.oid) o=x; });
+    if(o){
+      const wx=worldX(p.x),wy=worldY(p.y);
+      o.cx+=(wx-act.wx);
+      o.cy+=(wy-act.wy);
+      act.moved=(act.moved||0)+Math.abs(wx-act.wx)+Math.abs(wy-act.wy);
+      act.wx=wx;act.wy=wy;
+      requestDraw();
+    }
+    return;
+  }
+  if(act&&act.type==='pquad'){
     let o=null;
     S.geo.objs.forEach(function(x){ if(!o&&x.oid===act.oid) o=x; });
     if(o){
@@ -5695,6 +5952,16 @@ function endPointer(e){
       S.geo.objs.forEach(function(x){ if(!tri&&x.oid===was.oid) tri=x; });
       const m=tri?ptriMetrics(tri):null;
       if(m) S.geo.tip={text:'三角形 周长 '+len2(m.per)+' · 面积 '+len2(m.area),x:was.sx,y:was.sy};
+      requestDraw();
+    }
+  }
+  if(was&&was.type==='pquad'){
+    if((was.moved||0)>0.02){ renderGeoRows(); commit(); }
+    else{
+      let qd=null;
+      S.geo.objs.forEach(function(x){ if(!qd&&x.oid===was.oid) qd=x; });
+      const m=qd?pquadMetrics(qd):null;
+      if(m) S.geo.tip={text:pquadName(qd)+' 周长 '+len2(m.per)+' · 面积 '+len2(m.area),x:was.sx,y:was.sy};
       requestDraw();
     }
   }
@@ -5837,7 +6104,7 @@ function bindUI(){
         midpoint:'中点：点两个点，生成它们的中点',
         perp:'垂线：先点一条线段或直线，再点一个点，过该点作垂线',
         parallel:'平行线：先点一条线段或直线，再点一个点，过该点作平行线',
-        onobj:'对象上的点：点一下函数曲线、线段或圆，生成只能在该对象上滑动的点'
+        onobj:'对象上的点：点一下函数曲线、线段、圆或椭圆，生成只能在该对象上滑动的点'
       }[b.dataset.tool];
       if(tip){
         toast(tip);
