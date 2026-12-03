@@ -1,4 +1,4 @@
-const CACHE = 'fnplot-v7';
+const CACHE = 'fnplot-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -46,4 +46,5 @@ self.addEventListener('fetch', function (e) {
     })
   );
 });
+
 
