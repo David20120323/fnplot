@@ -3629,6 +3629,7 @@ function pquadCommit(o){
   const nid=++idSeq;
   S.geo.objs=S.geo.objs.filter(function(x){ return x.oid!==o.oid; });
   geoAddObj({oid:nid,type:'polygon',pts:names,color:o.color,label:true,err:null});
+  closeFloater();
   toast('已生成'+pquadName(o)+' '+names.join('')+'：四个顶点都是点，可以直接拖动');
   return true;
 }
