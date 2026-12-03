@@ -5331,6 +5331,21 @@ function geoRemoveObj(oid){
       if(dead){ kill[x.oid]=1;gone[x.name]=1;changed=true; }
     });
   }
+  // 删掉整个图形后，它自己留下、又没有别的对象再用的定义点也一并删掉
+  const ownPts=[];
+  if(o.type==='polygon') o.pts.forEach(function(n){ ownPts.push(n); });
+  else if(o.type==='circle'){ ownPts.push(o.c,o.p); }
+  else if(o.type==='ellipse'){ ownPts.push(o.c,o.a,o.b); }
+  else if((o.type==='segment'||o.type==='line')&&!o.dep){ ownPts.push(o.a,o.b); }
+  ownPts.forEach(function(nm){
+    if(!nm) return;
+    const q=S.geo.objs.filter(function(x){ return x.type==='point'&&x.name===nm; })[0];
+    if(!q||q.dep||q.on||kill[q.oid]) return;
+    const used=S.geo.objs.some(function(x){
+      return x.oid!==o.oid&&x.oid!==q.oid&&!kill[x.oid]&&geoRefs(x).indexOf(nm)>=0;
+    });
+    if(!used){ kill[q.oid]=1; gone[nm]=1; }
+  });
   S.geo.objs=S.geo.objs.filter(function(x){ return !kill[x.oid]; });
   S.geo.pend=S.geo.pend.filter(function(n){ return !gone[n]; });
   if(kill[S.activeId]) S.activeId=null;
@@ -5905,6 +5920,24 @@ cv.addEventListener('pointermove',function(e){
     }
     if(o&&o.on){
       geoDragOnObj(o,p.x,p.y,geoSolve());
+      act.moved=(act.moved||0)+1;
+      requestDraw();
+      return;
+    }
+    // 拖多边形的任一顶点：整个多边形一起平移（形状不变）
+    const owner=S.geo.objs.filter(function(x){
+      return x.type==='polygon'&&!x.reg&&x.pts.indexOf(act.name)>=0;
+    })[0];
+    if(o&&owner&&!o.on&&!o.dep){
+      const nx=worldX(p.x),ny=worldY(p.y);
+      const dx=nx-o.x,dy=ny-o.y;
+      if(dx||dy){
+        const group={};
+        owner.pts.forEach(function(nm){ group[nm]=1; });
+        S.geo.objs.forEach(function(x){
+          if(x.type==='point'&&group[x.name]&&!x.on&&!x.dep){ x.x+=dx;x.y+=dy; }
+        });
+      }
       act.moved=(act.moved||0)+1;
       requestDraw();
       return;
