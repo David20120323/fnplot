@@ -3027,6 +3027,15 @@ function geoHitObject(p,pts){
     const d=Math.abs(py-p.y);
     if(d<bd){ bd=d;best={kind:'curve',ex:ex}; }
   });
+  // 参数化图形（虚线预览）整体命中
+  let inner=null;
+  S.geo.objs.forEach(function(o){
+    if(inner) return;
+    if(o.type!=='pquad'&&o.type!=='ptri') return;
+    const ok=(o.type==='pquad')?pquadHit(o,p):ptriHit(o,p);
+    if(ok) inner={kind:o.type,o:o};
+  });
+  if(inner) return inner;
   return best;
 }
 function geoPointColor(){
@@ -3187,18 +3196,35 @@ function geoTap(p){
     return;
   }
   if(g.tool==='polygon'&&['tri','square','rect','para'].indexOf(g.shape||'poly')>=0){
+    // 点在已经放好的虚线图形上：打开它的尺寸面板，不再叠一个新的
+    const h0=geoHitObject(p);
+    if(h0&&h0.o&&(h0.o.type==='ptri'||h0.o.type==='pquad')){
+      const rowOld=rowsEl.querySelector('.row[data-oid="'+h0.o.oid+'"]');
+      const pb0=rowOld?rowOld.querySelector('.plusbtn'):null;
+      const tg0=rowOld?rowOld.querySelector('.gtag,.pbad'):null;
+      if(h0.o.type==='ptri') openPtriFloater(h0.o,pb0,tg0); else openPquadFloater(h0.o,pb0,tg0);
+      return;
+    }
     const shape=g.shape||'tri';
     const o=(shape==='tri')?addPtri(worldX(p.x),worldY(p.y)):addPquad(shape,worldX(p.x),worldY(p.y));
     g.pend=[];
     g.tip=null;
+    // 放好一个就退出放置状态，避免每点一下画布又冒出一个新图形
+    g.shape='poly';
+    g.tool='select';
+    Array.from($('#geobar').querySelectorAll('.gtool')).forEach(function(x){
+      x.classList.toggle('is-on',x.dataset.tool==='select');
+    });
     syncGeoRows();
     const rowEl=rowsEl.querySelector('.row[data-oid="'+o.oid+'"]');
     const pb=rowEl?rowEl.querySelector('.plusbtn'):null;
     const tg=rowEl?rowEl.querySelector('.gtag,.pbad'):null;
     if(shape==='tri') openPtriFloater(o,pb,tg); else openPquadFloater(o,pb,tg);
     toast(shape==='tri'
-      ?'虚线三角形已放好：点右边的小「+」改边长或角度，改好按「确定形状」'
-      :'虚线'+pquadName(o)+'已放好：点右边的小「+」改尺寸，改好按「确定形状」');
+      ?'虚线三角形已放好：在面板里改边长或角度，按「确定形状」后三个顶点都会变成点'
+      :'虚线'+pquadName(o)+'已放好：在面板里改尺寸，按「确定形状」后四个顶点都会变成点');
+    const cap0=$('#caption');
+    if(cap0&&S.tab==='geo') cap0.textContent='改好数值后按「确定形状」；想再放一个，重新点工具栏的形状按钮';
     return;
   }
   let name=geoHitPoint(p);
@@ -3391,7 +3417,7 @@ function geoObjLabel(o,pts){
       return '直线 '+o.a+o.b;
     case 'circle': return '圆 '+o.c+o.p;
     case 'ellipse': return '椭圆 '+o.c+o.a+o.b;
-    case 'polygon': return (o.reg?('正'+(o.reg.n||o.pts.length)+'边形 '):'多边形 ')+o.pts.join('');
+    case 'polygon': return (o.reg?('正'+(o.reg.n||o.pts.length)+'边形 '):((polyShapeName(o,pts)||'多边形')+' '))+o.pts.join('');
     case 'ptri': return '三角形';
     case 'pquad': return pquadName(o);
     case 'angle': return '角 '+o.a+o.v+o.b;
@@ -3471,6 +3497,37 @@ function polyName(n,regular){
   if(n===4) return '四边形';
   return cnCount(n)+'边形';
 }
+function polyShapeName(o,pts){
+  // 由参数化图形（正方形/长方形/平行四边形/三角形）生成的多边形，形状还对得上就沿用原名
+  if(!o||!o.shape||o.reg) return '';
+  if(o.shape==='tri') return '三角形';
+  const P=o.pts.map(function(n){ return (pts||geoSolve())[n]; });
+  if(P.length!==4||P.some(function(q){ return !q; })) return '';
+  const n=4;
+  const edge=function(i){ return {x:P[(i+1)%n].x-P[i].x,y:P[(i+1)%n].y-P[i].y}; };
+  const len=function(i){ const e=edge(i); return Math.sqrt(e.x*e.x+e.y*e.y); };
+  const parOK=function(i,j){
+    const a=edge(i),b=edge(j);
+    const la=Math.sqrt(a.x*a.x+a.y*a.y),lb=Math.sqrt(b.x*b.x+b.y*b.y);
+    if(la<1e-9||lb<1e-9) return false;
+    return Math.abs(a.x*b.y-a.y*b.x)/(la*lb)<2e-3;
+  };
+  const perpOK=function(i,j){
+    const a=edge(i),b=edge(j);
+    const la=Math.sqrt(a.x*a.x+a.y*a.y),lb=Math.sqrt(b.x*b.x+b.y*b.y);
+    if(la<1e-9||lb<1e-9) return false;
+    return Math.abs(a.x*b.x+a.y*b.y)/(la*lb)<2e-3;
+  };
+  const eq=function(x,y){ return Math.abs(x-y)<=Math.max(1e-9,Math.max(Math.abs(x),Math.abs(y))*2e-3); };
+  if(!parOK(0,2)||!parOK(1,3)) return '四边形';
+  if(o.shape==='para') return '平行四边形';
+  if(o.shape==='square'){
+    const s=[len(0),len(1),len(2),len(3)];
+    return (eq(s[0],s[1])&&eq(s[1],s[2])&&eq(s[2],s[3]))?'正方形':'平行四边形';
+  }
+  if(o.shape==='rect') return (perpOK(0,1)&&perpOK(1,2))?'长方形':'平行四边形';
+  return '四边形';
+}
 function polyMetrics(o,pts){
   const P=o.pts.map(function(n){ return pts[n]; });
   if(P.length<3||P.some(function(q){ return !q; })) return null;
@@ -3496,7 +3553,8 @@ function polyMetrics(o,pts){
 function polyInfoText(o,pts){
   const m=polyMetrics(o,pts);
   if(!m) return '';
-  return polyName(m.n,m.regular)+' · 周长 '+len2(m.per)+' · 面积 '+len2(m.area);
+  const nm=polyShapeName(o,pts)||polyName(m.n,m.regular);
+  return nm+' · 周长 '+len2(m.per)+' · 面积 '+len2(m.area);
 }
 
 /* ---------- 参数化三角形：虚线预览，按边长或角度精确定形 ---------- */
@@ -3628,9 +3686,20 @@ function pquadCommit(o){
   const names=V.map(function(v){ return geoAddPoint(v.x,v.y); });
   const nid=++idSeq;
   S.geo.objs=S.geo.objs.filter(function(x){ return x.oid!==o.oid; });
-  geoAddObj({oid:nid,type:'polygon',pts:names,color:o.color,label:true,err:null});
+  geoAddObj({oid:nid,type:'polygon',pts:names,shape:o.shape,color:o.color,label:true,err:null});
   closeFloater();
   toast('已生成'+pquadName(o)+' '+names.join('')+'：四个顶点都是点，可以直接拖动');
+  return true;
+}
+function ptriCommit(o){
+  const V=ptriVerts(o);
+  if(!V){ toast('边长围不成三角形，先改一下再确定'); return false; }
+  const names=V.map(function(v){ return geoAddPoint(v.x,v.y); });
+  const nid=++idSeq;
+  S.geo.objs=S.geo.objs.filter(function(x){ return x.oid!==o.oid; });
+  geoAddObj({oid:nid,type:'polygon',pts:names,shape:'tri',color:o.color,label:true,err:null});
+  closeFloater();
+  toast('已生成三角形 '+names.join('')+'：三个顶点都是点，可以直接拖动');
   return true;
 }
 
@@ -4241,16 +4310,17 @@ function openPtriFloater(o,anchor,tagEl){
     br.className='circ-row';
     const bt=document.createElement('button');
     bt.type='button';
-    bt.className='pdone'+(o.draft?'':' ghost');
-    bt.textContent=o.draft?'确定形状':'改尺寸';
+    bt.className='pdone';
+    bt.textContent='确定形状';
     bt.addEventListener('click',function(){
       if(!alive()){ closeFloater(); return; }
-      if(o.draft&&!ptriSides(o)){ toast('数值还围不成三角形，先改一下'); return; }
-      o.draft=!o.draft;
-      bt.textContent=o.draft?'确定形状':'改尺寸';
-      bt.className='pdone'+(o.draft?'':' ghost');
-      requestDraw();sync();commit();
-      toast(o.draft?'三角形已变回虚线，可以重新输入':'三角形已确定');
+      if(!ptriSides(o)){ toast('数值还围不成三角形，先改一下'); return; }
+      if(ptriCommit(o)){
+        closeFloater();
+        renderGeoRows();
+        requestDraw();
+        commit();
+      }
     });
     br.appendChild(bt);
     body.appendChild(br);
