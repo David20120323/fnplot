@@ -3240,6 +3240,7 @@ function geoDragOnObj(o,px,py,pts){
     const u=wx*co-wy*si,v=wx*si+wy*co;
     o.on.t=Math.atan2(v/rb,u/ra);
   }else if(o.on.k==='curve'){
+    const ex=geoExById(o.on.id);
     if(!ex||!ex.fn) return;
     let xv=worldX(px);
     const d=ex.dom||{};
@@ -3666,7 +3667,17 @@ function geoTap(p){
     if(!hit){ toast('点一下函数曲线、线段、圆或椭圆'); return; }
     geoAddPointOn(hit,p);
     g.pend=[];
+    // 放好一个点就回到选择工具，可以直接拖这个点
+    g.tool='select';
+    g.tip=null;
+    Array.from($('#geobar').querySelectorAll('.gtool')).forEach(function(x){
+      x.classList.toggle('is-on',x.dataset.tool==='select');
+    });
+    const cap=$('#caption');
+    if(cap&&S.tab==='geo') cap.textContent=CAPTIONS.geo;
+    toast('点已放好，可以直接拖它了');
     syncGeoRows();
+    requestDraw();
     return;
   }
   if(g.tool==='isect'){
