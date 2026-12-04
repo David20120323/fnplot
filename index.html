@@ -639,20 +639,8 @@ button{font-family:inherit}
     <button class="gtool" data-tool="polygon" title="多边形" aria-label="多边形">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6l8.2 6-3.1 9.6h-10.2l-3.1-9.6z"/></svg>
     </button>
-    <button class="gtool" data-tool="perp" title="两线垂直（过一点作垂线）" aria-label="垂线">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M12 18V4"/><path d="M9.4 18v-2.6h2.6"/></svg>
-    </button>
-    <button class="gtool" data-tool="parallel" title="两线平行（过一点作平行线）" aria-label="平行线">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 15.4L14.6 5"/><path d="M8.4 20L19.6 9.6"/><circle cx="19.6" cy="9.6" r="1.9" fill="currentColor"/><circle cx="8.4" cy="20" r="1.9" fill="currentColor"/></svg>
-    </button>
-    <button class="gtool" data-tool="midpoint" title="两点中点" aria-label="两点中点">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 18l16-12"/><circle cx="4.6" cy="17.6" r="1.9" fill="currentColor"/><circle cx="18.8" cy="4.6" r="1.9" fill="currentColor"/><circle cx="11.8" cy="11.2" r="2.7" fill="currentColor"/></svg>
-    </button>
-    <button class="gtool" data-tool="onobj" title="对象上的点（可沿函数、线段、圆或椭圆滑动）" aria-label="对象上的点">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 16.5c3.4 0 3.4-8 8-8s4.4 8 8 4"/><circle cx="11" cy="8.5" r="3" fill="currentColor" fill-opacity=".85" stroke="none"/></svg>
-    </button>
-    <button class="gtool" data-tool="isect" title="交点（对着两条线交叉的地方点一下，交点处生成一个点）" aria-label="交点">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.4 18.6C8 18.6 9 5.4 20.6 5.4"/><path d="M3.4 5.4C8 5.4 9 18.6 20.6 18.6"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg>
+    <button class="gtool" data-tool="construct" title="作图工具（垂线、平行线、中点、对象上的点、交点）" aria-label="作图工具">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 19.6h15.2L4.4 4.4z"/><path d="M8.6 15.4h4.2"/><circle cx="10.7" cy="15.4" r="1.9" fill="currentColor" stroke="none"/></svg>
     </button>
   </div>
 
@@ -5095,6 +5083,55 @@ function openShapeSheet(){
     });
 }
 
+/* ---------- 作图工具面板：垂线、平行线、中点、对象上的点、交点 ---------- */
+function openConstructSheet(){
+  const items=[
+    ['perp','垂线','先点一条线段或直线，再点一个点，过该点作垂线'],
+    ['parallel','平行线','先点一条线段或直线，再点一个点，过该点作平行线'],
+    ['midpoint','中点','点两个点，生成它们的中点'],
+    ['onobj','对象上的点','点一下函数曲线、线段、圆或椭圆，生成只能沿着它滑动的点'],
+    ['isect','交点','对着两条线交叉的地方点一下，就在那个交点生成一个点']
+  ];
+  const list=items.map(function(it){
+    return '<button class="shape-opt'+(S.geo.tool===it[0]?' is-on':'')+'" data-ctor="'+it[0]+'">'+
+      '<b>'+it[1]+'</b><span>'+it[2]+'</span></button>';
+  }).join('');
+  openSheet('作图工具',
+    '<div class="shape-list">'+list+'</div>'+
+    '<p class="dom-tip">选好后按提示在画布上点。交点生成后不能单独拖动，会跟着两条线或曲线走。</p>'+
+    '<div class="sheet-btns"><button class="wide" data-act="cancel">取消</button></div>',
+    function(sheet){
+      Array.from(sheet.querySelectorAll('.shape-opt')).forEach(function(btn){
+        btn.addEventListener('click',function(){
+          const t=btn.dataset.ctor;
+          S.geo.tool=t;
+          S.geo.pend=[];
+          S.geo.pbase=null;
+          S.geo.icA=null;
+          S.geo.tip=null;
+          Array.from($('#geobar').querySelectorAll('.gtool')).forEach(function(x){
+            x.classList.toggle('is-on',x.dataset.tool==='construct');
+          });
+          closeSheet();
+          const tip={
+            perp:'垂线：先点一条线段或直线，再点一个点，过该点作垂线',
+            parallel:'平行线：先点一条线段或直线，再点一个点，过该点作平行线',
+            midpoint:'中点：点两个点，生成它们的中点',
+            onobj:'对象上的点：点一下函数曲线、线段、圆或椭圆，生成只能在该对象上滑动的点',
+            isect:'交点：对着两条线交叉的地方点一下，就在那个交点生成一个点'
+          }[t]||'';
+          if(tip){
+            toast(tip);
+            const cap=$('#caption');
+            if(cap&&S.tab==='geo') cap.textContent=tip;
+          }
+          requestDraw();
+        });
+      });
+      sheet.querySelector('[data-act="cancel"]').addEventListener('click',closeSheet);
+    });
+}
+
 function renderRows(){
   if(S.tab==='three'){ render3dRows(); return; }
   if(S.tab==='geo'){ renderGeoRows(); return; }
@@ -6840,6 +6877,7 @@ function bindUI(){
   };
   Array.from($('#geobar').querySelectorAll('.gtool')).forEach(function(b){
     b.addEventListener('click',function(){
+      if(b.dataset.tool==='construct'){ openConstructSheet(); return; }
       S.geo.tool=b.dataset.tool;
       S.geo.pend=[];
       S.geo.pbase=null;
