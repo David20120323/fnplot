@@ -1170,8 +1170,14 @@ function fmt(v,step){
   let s=step,d=0;
   while(s<1-1e-9&&d<6){ s*=10;d++; }
   let str=v.toFixed(Math.min(d,6));
-  if(str.indexOf('.')>=0) str=str.replace(/0+$/,'').replace(/\.$/,'');
-  if(str==='-0') str='0';
+  /* 放大到很小刻度时，统一补齐位数，避免 “10.5 / 10.499 / 10.501” 参差不齐像乱码 */
+  if(d>=2&&str.indexOf('.')<0) str+='.'+new Array(Math.min(d,6)+1).join('0');
+  if(d>=2&&str.indexOf('.')>=0){
+    const cur=str.length-str.indexOf('.')-1;
+    if(cur<Math.min(d,6)) str+=new Array(Math.min(d,6)-cur+1).join('0');
+  }
+  if(d<2&&str.indexOf('.')>=0) str=str.replace(/0+$/,'').replace(/\.$/,'');
+  if(str==='-0'||str==='-0.0') str='0';
   return str;
 }
 function fmtNum(v,digits){
@@ -1356,7 +1362,7 @@ function drawGrid(){
   const sn=function(v){ return (Math.round(v*dpr)+0.5)/dpr; };
   ctx.lineWidth=hair;
   if(S.showGrid){
-    ctx.strokeStyle='#e9ebef';
+    ctx.strokeStyle='#e2e5ea';
     ctx.beginPath();
     for(let i=Math.ceil(x0/minor);i*minor<=x1;i++){
       const x=sn(toX(i*minor));
@@ -1367,7 +1373,7 @@ function drawGrid(){
       ctx.moveTo(0,y);ctx.lineTo(W,y);
     }
     ctx.stroke();
-    ctx.strokeStyle='#dfe2e8';
+    ctx.strokeStyle='#d7dbe2';
     ctx.beginPath();
     for(let i=Math.ceil(x0/major);i*major<=x1;i++){
       const x=sn(toX(i*major));
@@ -1393,31 +1399,51 @@ function drawGrid(){
 }
 
 function drawTicks(step,ax,ay,x0,x1,y0,y1){
-  const d=decimalsOf(step);
   ctx.save();
   ctx.font='500 12px -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillStyle='#5f656e';
-  const labelY=clamp(ay,6,H-30);
-  const labelX=clamp(ax,34,W-8);
+  const COL='#5f656e';
+  const put=function(txt,x,y){
+    ctx.lineWidth=3.4;ctx.strokeStyle='rgba(255,255,255,0.95)';ctx.strokeText(txt,x,y);
+    ctx.fillStyle=COL;ctx.fillText(txt,x,y);
+  };
+  const axIn=(ay>=-1&&ay<=H+1);
+  const ayIn=(ax>=-1&&ax<=W+1);
+  /* 轴跑到画面外时，刻度贴在边的内侧，避免挤进底部提示和边缘看不清 */
+  const labelY=axIn?clamp(ay,8,H-46)+6:H-46;
+  const yToLeft=!ayIn&&ax<0;
+  const labelX=ayIn?clamp(ax,44,W-10):(yToLeft?8:W-8);
   ctx.textAlign='center';
   ctx.textBaseline='top';
-  for(let i=Math.ceil(x0/step);i*step<=x1;i++){
+  let lastR=-1e9,lastTxt='',guard=0;
+  for(let i=Math.ceil(x0/step);i*step<=x1&&guard<3000;i++,guard++){
     const v=i*step,px=toX(v);
-    if(px<12||px>W-12) continue;
+    if(px<16||px>W-16) continue;
     if(Math.abs(v)<step*1e-6) continue;
-    ctx.fillText(fmt(v,step),px,labelY+5);
+    const txt=fmt(v,step);
+    const w=ctx.measureText(txt).width;
+    /* 标签太挤就不画，避免数字叠成一团像乱码 */
+    if(px-w/2<lastR+10) continue;
+    if(txt===lastTxt) continue;
+    put(txt,px,labelY);
+    lastR=px+w/2;lastTxt=txt;
   }
-  if(ax>18&&ax<W-14&&ay>-6&&ay<H-16){
+  if(axIn&&ax>18&&ax<W-14&&ay>-6&&ay<H-16){
     ctx.textAlign='right';
-    ctx.fillText('0',ax-6,ay+5);
+    put('0',ax-6,ay+5);
   }
-  ctx.textAlign='right';
+  ctx.textAlign=yToLeft?'left':'right';
   ctx.textBaseline='middle';
-  for(let j=Math.ceil(y0/step);j*step<=y1;j++){
+  const yx=yToLeft?8:labelX-6;
+  let lastB=-1e9,lastTxtY='',guardY=0;
+  for(let j=Math.ceil(y0/step);j*step<=y1&&guardY<3000;j++,guardY++){
     const v=j*step,py=toY(v);
     if(py<10||py>H-10) continue;
     if(Math.abs(v)<step*1e-6) continue;
-    ctx.fillText(fmt(v,step),labelX-6,py);
+    const txt=fmt(v,step);
+    if(py<lastB+16) continue;
+    if(txt===lastTxtY) continue;
+    put(txt,yx,py);
+    lastB=py+16;lastTxtY=txt;
   }
   ctx.restore();
 }
