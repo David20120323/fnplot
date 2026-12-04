@@ -3,15 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>函数图像绘制器</title>
+<title>数形工坊 · 函数图像 / 立体图形 / 平面几何在线作图</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2f6bdb">
-<meta name="description" content="函数图像、3D 曲面与几何作图三合一">
-<meta name="app-version" content="3.0">
+<meta name="description" content="在线画函数图像：输入解析式即出曲线，可拖点看坐标、看交点；同时画三角形、四边形、圆、扇形、任意多边形，自动算周长面积角度；立体图形可旋转、算体积。函数、立体、平面几何三合一的免费作图工具。">
+<meta name="keywords" content="函数图像,函数图像绘制,在线画函数,函数绘图,几何画板,在线几何作图,三角形绘制,立体几何,3D图形,体积计算,周长面积,数学作图工具">
+<meta name="app-version" content="3.1">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="数形工坊">
+<meta property="og:title" content="数形工坊 · 在线函数图像与几何作图">
+<meta property="og:description" content="输入函数解析式即出曲线；画三角形、圆、扇形自动算周长面积；立体图形可旋转算体积。">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="函数图像">
+<meta name="apple-mobile-web-app-title" content="数形工坊">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='%23fff' stroke='%23d6dce6' stroke-width='1.2'/%3E%3Cpath d='M2 16h28M16 2v28' stroke='%2317191d' stroke-width='1.8'/%3E%3Cpath d='M3.5 20c3-12 6.5 8 9.5 1.5s6.2-6 9.6 3' stroke='%232f6bdb' stroke-width='3.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box}
@@ -7578,7 +7583,7 @@ function openSettings(){
     '<div class="sheet-btns"><button data-act="reset">重置视图</button><button data-act="export">导出图片</button>'+
     '<button class="wide" data-act="size">恢复默认窗口尺寸</button>'+
     '<button class="wide danger" data-act="clearAll">清空所有表达式</button></div>'+
-    '<div class="verline">函数图像绘制器 3.0</div>',
+    '<div class="verline">数形工坊 3.1</div>',
     function(sheet){
       Array.from(sheet.querySelectorAll('.switch input')).forEach(function(inp){
         inp.addEventListener('change',function(){
