@@ -645,7 +645,7 @@ button{font-family:inherit}
   position:absolute;left:50%;bottom:92px;transform:translate(-50%,8px) scale(.96);
   background:rgba(28,32,38,.92);color:#fff;font-size:12.5px;
   padding:9px 15px;border-radius:10px;max-width:78%;text-align:center;
-  opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:30;
+  opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:120;
 }
 .toast.on{opacity:1;transform:translate(-50%,0) scale(1)}
 
@@ -653,7 +653,8 @@ button{font-family:inherit}
 @media (min-width:720px){
   .app{
     --kh:34px;
-    width:var(--aw,486px);height:var(--ah,min(940px,calc(100dvh - 44px)));
+    width:var(--aw,88vw);height:var(--ah,94dvh);
+    max-width:1760px;
     border-radius:24px;overflow:hidden;border:1px solid rgba(15,20,28,.08);
     box-shadow:0 18px 44px rgba(15,22,34,.16),0 2px 6px rgba(15,22,34,.05);
   }
@@ -3052,7 +3053,8 @@ function geoSolve(){
 function hasGeoCurves(){
   return S.exprs.some(function(e){ return e.fn&&String(e.text||'').trim(); });
 }
-function geoHitPoint(p){
+function geoHitPoint(p,forPlace){
+  if(forPlace&&S.geo.snap===false) return null;
   const pts=geoSolve();
   let best=null,bs=1e9;
   S.geo.objs.forEach(function(o){
@@ -4057,7 +4059,7 @@ function geoTap(p){
       requestDraw();
       return;
     }
-    let pn=geoHitPoint(p);
+    let pn=geoHitPoint(p,true);
     if(!pn) pn=geoAddPoint(worldX(p.x),worldY(p.y));
     const pts0=geoSolve();
     const A0=pts0[g.pbase.a],B0=pts0[g.pbase.b];
@@ -4088,7 +4090,7 @@ function geoTap(p){
     return;
   }
   if(g.tool==='bisect'){
-    let nm=geoHitPoint(p);
+    let nm=geoHitPoint(p,true);
     if(!nm) nm=geoAddPoint(worldX(p.x),worldY(p.y));
     if(g.pend.indexOf(nm)>=0){ toast('这个点已经点过了，换一个点'); requestDraw(); return; }
     g.pend.push(nm);
@@ -4155,7 +4157,7 @@ function geoTap(p){
     if(cap0&&S.tab==='geo') cap0.textContent='改好数值后按「确定形状」；想再放一个，重新点工具栏的形状按钮';
     return;
   }
-  let name=geoHitPoint(p);
+  let name=geoHitPoint(p,true);
   if(!name) name=geoAddPoint(worldX(p.x),worldY(p.y));
   const tool=g.tool;
   if(tool==='point'){ g.pend=[]; syncGeoRows(); return; }
@@ -4301,24 +4303,24 @@ function regPolyList(O,A,n){
     color:geoPickColor('polygon'),label:true,err:null});
   return list;
 }
-function setRegSide(o,s){
-  if(!(s>1e-6)){ toast('边长要大于 0'); return false; }
+function setRegSide(o,s,quiet){
+  if(!(s>1e-6)){ if(!quiet) toast('边长要大于 0'); return false; }
   const n=Math.max(3,Math.round(o.reg.n||o.pts.length));
   const R=s/(2*Math.sin(Math.PI/n));
   const pts=geoSolve();
   const c=pts[o.reg.c],a=pts[o.reg.a];
-  if(!c||!a){ toast('中心或第一个顶点还没算出来'); return false; }
+  if(!c||!a){ if(!quiet) toast('中心或第一个顶点还没算出来'); return false; }
   let A0=null;
   S.geo.objs.forEach(function(x){ if(!A0&&x.type==='point'&&x.name===o.reg.a) A0=x; });
-  if(!A0||A0.on||A0.dep){ toast('第一个顶点被别的对象约束了，改不了边长'); return false; }
+  if(!A0||A0.on||A0.dep){ if(!quiet) toast('第一个顶点被别的对象约束了，改不了边长'); return false; }
   let dx=a.x-c.x,dy=a.y-c.y;
   const L=Math.sqrt(dx*dx+dy*dy);
   if(L<1e-9){ dx=1;dy=0; }
   const len=Math.sqrt(dx*dx+dy*dy)||1;
   A0.x=c.x+dx/len*R;
   A0.y=c.y+dy/len*R;
-  syncGeoRows();
-  toast('正'+n+'边形的边长改为 '+len2(s));
+  if(quiet){ requestDraw(); }
+  else{ syncGeoRows(); toast('正'+n+'边形的边长改为 '+len2(s)); }
   return true;
 }
 function setRegN(o,n){
@@ -5777,7 +5779,22 @@ function openPolyFloater(o,anchor){
   const body=openFloater((o.reg?('正'+(o.reg.n||o.pts.length)+'边形'):(polyShapeName(o,geoSolve())||'多边形'))+' · 改尺寸',rct||anchor);
   const alive=function(){ return S.geo.objs.indexOf(o)>=0; };
   const vals={};
-  function mkRow(text,key,valText,unit){
+  let infoEl=null, liveDirty=false;
+  function infoText(){
+    const pts=geoSolve();
+    const m=polyMetrics(o,pts);
+    return (polyInfoText(o,pts)||'多边形')+
+      (m&&m.sides&&m.sides.length?' · 各边 '+m.sides.map(function(s){return len2(s);}).join(' / '):'');
+  }
+  function refreshInfo(){ if(infoEl&&infoEl.isConnected) infoEl.textContent=infoText(); }
+  function liveReshape(){
+    const verts=polyReshapeVerts(o,vals);
+    if(!verts) return false;
+    if(!polyApplyVerts(o,verts)) return false;
+    requestDraw();
+    return true;
+  }
+  function mkRow(text,key,valText,unit,liveFn){
     const cr=document.createElement('div');
     cr.className='circ-row';
     const lb=document.createElement('label');
@@ -5792,12 +5809,25 @@ function openPolyFloater(o,anchor){
     inp.className='cirin';
     inp.inputMode='decimal';
     inp.value=valText;
+    let lt=null;
     inp.addEventListener('input',function(){
       const v=parseFloat(normGeoText(inp.value));
       if(isFinite(v)) vals[key]=v;
+      if(liveFn){
+        clearTimeout(lt);
+        lt=setTimeout(function(){
+          if(!alive()||!inp.isConnected) return;
+          if(liveFn(v)){ liveDirty=true; refreshInfo(); }
+        },180);
+      }
     });
     inp.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); apply(); } });
-    inp.addEventListener('blur',function(){ if(parseFloat(normGeoText(inp.value))!==vals[key]) apply(); });
+    inp.addEventListener('blur',function(){
+      if(!inp.isConnected) return;
+      clearTimeout(lt);
+      if(parseFloat(normGeoText(inp.value))!==vals[key]) apply();
+      else if(liveDirty){ liveDirty=false; renderGeoRows(); commit(); }
+    });
     cr.appendChild(inp);
     if(unit){
       const u=document.createElement('span');
@@ -5837,18 +5867,19 @@ function openPolyFloater(o,anchor){
     const pts=geoSolve();
     const m=polyMetrics(o,pts);
     body.innerHTML='';
+    infoEl=null;
     const info=document.createElement('div');
     info.className='gtag';
     info.style.whiteSpace='normal';
     info.style.lineHeight='1.45';
-    info.textContent=(polyInfoText(o,pts)||'多边形')+
-      (m&&m.sides&&m.sides.length?' · 各边 '+m.sides.map(function(s){return len2(s);}).join(' / '):'');
+    info.textContent=infoText();
+    infoEl=info;
     body.appendChild(info);
     if(o.reg){
       vals.n=o.reg.n||o.pts.length;
       vals.s=m?+m.sides[0].toFixed(4):1;
       body.appendChild(mkRow('边数','n',String(vals.n),''));
-      body.appendChild(mkRow('边长','s',len2(vals.s),''));
+      body.appendChild(mkRow('边长','s',len2(vals.s),'',function(v){ return setRegSide(o,v,true); }));
       body.appendChild(btnApply('应用尺寸',applyReg));
       return;
     }
@@ -5858,14 +5889,14 @@ function openPolyFloater(o,anchor){
     if(nm==='正方形'){
       vals.kind='square';
       vals.s=+sides[0].toFixed(4);
-      body.appendChild(mkRow('边长','s',len2(vals.s),''));
+      body.appendChild(mkRow('边长','s',len2(vals.s),'',liveReshape));
       body.appendChild(btnApply('应用尺寸',apply));
     }else if(nm==='长方形'){
       vals.kind='rect';
       vals.w=+sides[0].toFixed(4);
       vals.h=+(sides[1]||sides[0]).toFixed(4);
-      body.appendChild(mkRow('宽','w',len2(vals.w),''));
-      body.appendChild(mkRow('高','h',len2(vals.h),''));
+      body.appendChild(mkRow('宽','w',len2(vals.w),'',liveReshape));
+      body.appendChild(mkRow('高','h',len2(vals.h),'',liveReshape));
       body.appendChild(btnApply('应用尺寸',apply));
     }else if(nm==='平行四边形'){
       vals.kind='para';
@@ -5875,9 +5906,9 @@ function openPolyFloater(o,anchor){
       vals.w=+sides[0].toFixed(4);
       vals.h=+l1.toFixed(4);
       vals.skew=+ang.toFixed(2);
-      body.appendChild(mkRow('底边','w',len2(vals.w),''));
-      body.appendChild(mkRow('斜边','h',len2(vals.h),''));
-      body.appendChild(mkRow('夹角','skew',fmtNum(vals.skew,1),'°'));
+      body.appendChild(mkRow('底边','w',len2(vals.w),'',liveReshape));
+      body.appendChild(mkRow('斜边','h',len2(vals.h),'',liveReshape));
+      body.appendChild(mkRow('夹角','skew',fmtNum(vals.skew,1),'°',liveReshape));
       body.appendChild(btnApply('应用尺寸',apply));
     }else if(P.length===3&&P.every(function(q){ return q; })){
       vals.kind='tri';
@@ -5885,9 +5916,9 @@ function openPolyFloater(o,anchor){
       vals.a=+dist(P[2],P[1]).toFixed(4);
       vals.b=+dist(P[0],P[2]).toFixed(4);
       vals.c=+dist(P[1],P[0]).toFixed(4);
-      body.appendChild(mkRow('边长 a','a',len2(vals.a),''));
-      body.appendChild(mkRow('边长 b','b',len2(vals.b),''));
-      body.appendChild(mkRow('边长 c','c',len2(vals.c),''));
+      body.appendChild(mkRow('边长 a','a',len2(vals.a),'',liveReshape));
+      body.appendChild(mkRow('边长 b','b',len2(vals.b),'',liveReshape));
+      body.appendChild(mkRow('边长 c','c',len2(vals.c),'',liveReshape));
       body.appendChild(btnApply('应用尺寸',apply));
     }else{
       const tip=document.createElement('div');
@@ -5909,6 +5940,15 @@ function openSectorFloater(o,anchor){
   }
   const body=openFloater('扇形 · 改尺寸',rct||anchor);
   const alive=function(){ return S.geo.objs.indexOf(o)>=0; };
+  let infoEl=null;
+  function refreshInfo(){
+    if(!infoEl||!infoEl.isConnected) return;
+    const pts=geoSolve();
+    const c=pts[o.c],p=pts[o.p];
+    const r=(c&&p)?Math.sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y)):0;
+    const sw=Math.abs(+o.sweep||0);
+    infoEl.textContent='扇形 · 半径 '+len2(r)+' · 圆心角 '+fmtNum(sw,1)+'° · 弧长 '+len2(sw*Math.PI/180*r)+' · 面积 '+len2(0.5*r*r*sw*Math.PI/180);
+  }
   function mk(text,val,unit,fn){
     const cr=document.createElement('div');
     cr.className='circ-row';
@@ -5924,16 +5964,26 @@ function openSectorFloater(o,anchor){
     inp.className='cirin';
     inp.inputMode='decimal';
     inp.value=val;
-    let done=false;
+    let done=false,lt=null;
     const apply=function(){
       if(done||!alive()) return;
       const v=parseFloat(normGeoText(inp.value));
       if(!isFinite(v)){ inp.value=val; toast('要填一个数'); return; }
       done=true;
-      if(fn(v)){ renderGeoRows();commit();build(); }else{ done=false; inp.value=val; }
+      if(fn(v,false)){ renderGeoRows();commit();build(); }else{ done=false; inp.value=val; }
     };
-    inp.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); apply(); } });
-    inp.addEventListener('blur',function(){ if(!done&&inp.value!==val) apply(); });
+    inp.addEventListener('input',function(){
+      if(done||!alive()) return;
+      const v=parseFloat(normGeoText(inp.value));
+      if(!isFinite(v)) return;
+      clearTimeout(lt);
+      lt=setTimeout(function(){
+        if(!alive()||!inp.isConnected) return;
+        if(fn(v,true)) refreshInfo();
+      },180);
+    });
+    inp.addEventListener('keydown',function(ev){ if(ev.key==='Enter'){ ev.preventDefault(); clearTimeout(lt); apply(); } });
+    inp.addEventListener('blur',function(){ clearTimeout(lt); if(!done&&inp.value!==val) apply(); });
     cr.appendChild(inp);
     if(unit){
       const u=document.createElement('span');
@@ -5950,14 +6000,16 @@ function openSectorFloater(o,anchor){
     const r=(c&&p)?Math.sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y)):0;
     const sw=Math.abs(+o.sweep||0);
     body.innerHTML='';
+    infoEl=null;
     const info=document.createElement('div');
     info.className='gtag';
     info.style.whiteSpace='normal';
     info.style.lineHeight='1.45';
     info.textContent='扇形 · 半径 '+len2(r)+' · 圆心角 '+fmtNum(sw,1)+'° · 弧长 '+len2(sw*Math.PI/180*r)+' · 面积 '+len2(0.5*r*r*sw*Math.PI/180);
+    infoEl=info;
     body.appendChild(info);
-    body.appendChild(mk('半径',len2(r),'',function(v){ return setSectorR(o,v); }));
-    body.appendChild(mk('圆心角',fmtNum(sw,1),'°',function(v){ return setSweep(o,v); }));
+    body.appendChild(mk('半径',len2(r),'',function(v,live){ return setSectorR(o,v,live); }));
+    body.appendChild(mk('圆心角',fmtNum(sw,1),'°',function(v,live){ return setSweep(o,v,live); }));
   }
   build();
   return body;
@@ -6293,25 +6345,25 @@ function setCircleR(o,val,isDia){
   toast('已把圆的'+(isDia?'直径':'半径')+'改为 '+len2(isDia?r*2:r));
   return true;
 }
-function setSectorR(o,val){
-  if(!(val>1e-6)){ toast('半径要大于 0'); return false; }
+function setSectorR(o,val,live){
+  if(!(val>1e-6)){ if(!live) toast('半径要大于 0'); return false; }
   const pts=geoSolve();
   const c=pts[o.c],p=pts[o.p];
-  if(!c||!p){ toast('圆心或弧上的点还没算出来'); return false; }
+  if(!c||!p){ if(!live) toast('圆心或弧上的点还没算出来'); return false; }
   const t=S.geo.objs.filter(function(x){ return x.type==='point'&&x.name===o.p; })[0];
-  if(!t||t.on||t.dep){ toast('弧上那个点被别的对象约束，改不了半径'); return false; }
+  if(!t||t.on||t.dep){ if(!live) toast('弧上那个点被别的对象约束，改不了半径'); return false; }
   let dx=p.x-c.x,dy=p.y-c.y,L=Math.sqrt(dx*dx+dy*dy);
   if(L<1e-9){ dx=1;dy=0;L=1; }
   t.x=c.x+dx/L*val;
   t.y=c.y+dy/L*val;
-  syncGeoRows();requestDraw();
+  if(live){ requestDraw(); } else { syncGeoRows(); }
   return true;
 }
-function setSweep(o,val){
+function setSweep(o,val,live){
   const v=+val;
-  if(!(v>0.5)||!(v<359.5)){ toast('圆心角要在 0 到 360 度之间'); return false; }
+  if(!(v>0.5)||!(v<359.5)){ if(!live) toast('圆心角要在 0 到 360 度之间'); return false; }
   o.sweep=v;
-  syncGeoRows();requestDraw();
+  if(live){ requestDraw(); } else { syncGeoRows(); }
   return true;
 }
 function setAngleDeg(o,T){
@@ -6502,7 +6554,22 @@ function renderGeoRows(){
   const st=rowsEl.scrollTop;
   rowsEl.innerHTML='';
   const fEx=S.exprs.filter(function(e){ return String(e.text||'').trim(); });
-  fEx.forEach(function(ex,i){ rowsEl.appendChild(geoFuncRow(ex,i+1)); });
+  if(fEx.length){
+    let collapsed=true;
+    try{ const saved=localStorage.getItem('fnplot.geofn'); collapsed=(saved===null)?S.exprs.some(function(e){return !!e.err;})===false:saved==='1'; }catch(e){}
+    const fwrap=document.createElement('div');
+    fwrap.className='geo-fn-group'+(collapsed?' collapsed':'');
+    const fhead=document.createElement('button');
+    fhead.type='button';fhead.className='geo-fn-head';
+    fhead.innerHTML='<span class="gf-caret">▾</span>叠加函数<span class="gf-n">'+fEx.length+'</span>';
+    const fbody=document.createElement('div');fbody.className='geo-fn-body';
+    fEx.forEach(function(ex,i){ fbody.appendChild(geoFuncRow(ex,i+1)); });
+    fhead.addEventListener('click',function(){
+      const isCol=fwrap.classList.toggle('collapsed');
+      try{ localStorage.setItem('fnplot.geofn',isCol?'1':'0'); }catch(e){}
+    });
+    fwrap.appendChild(fhead);fwrap.appendChild(fbody);rowsEl.appendChild(fwrap);
+  }
   // 已经被某个图形收进折叠页的点和角，不再单独占一行
   const foldOwner={}, foldPt={};
   g.objs.forEach(function(o){
@@ -7162,7 +7229,15 @@ function geoApplyText(o,text,input){
       }
     }
     if(def.x!==undefined){
-      // 直接写坐标：变成自由点，位置按输入值
+      // 直接写坐标：变成自由点，位置按输入值；若与另一个自由点几乎重合，提示合并
+      var near=S.geo.objs.find(function(q){
+        return q!==o&&q.type==='point'&&!q.on&&!q.dep&&
+          Math.hypot(q.x-def.x,q.y-def.y)<0.08;
+      });
+      if(near&&window.geoMergePoints){
+        var okMerge=window.confirm('检测到与点 '+near.name+' 几乎重合。\n确定：把 '+o.name+' 的引用并入 '+near.name+'，并删除 '+o.name+'；\n取消：仍保留为两个点。');
+        if(okMerge){ window.geoMergePoints(o.name,near.name); return; }
+      }
       o.x=def.x;o.y=def.y;o.on=null;o.dep=null;o.t=null;
     }
     o.name=def.name||o.name;
@@ -8280,7 +8355,7 @@ function winApply(w,h,ox,oy,persist){
   const lx=Math.max(0,(vw-s.w)/2-6), ly=Math.max(0,(vh-s.h)/2-6);
   const x=clamp(ox||0,-lx,lx), y=clamp(oy||0,-ly,ly);
   winCustom=true;
-  winState={w:s.w,h:s.h,ox:x,oy:y};
+  winState={w:s.w,h:s.h,ox:x,oy:y,max:false};
   app.style.setProperty('--aw',s.w+'px');
   app.style.setProperty('--ah',s.h+'px');
   app.style.left=x+'px';
@@ -8305,6 +8380,25 @@ function winReset(){
   syncHandles();
   requestDraw();
 }
+/* 最大化 / 还原（页面内铺满视口，不依赖浏览器全屏权限） */
+function winToggleMax(){
+  if(!winState||!winState.max){
+    const r=app.getBoundingClientRect();
+    const prev={w:Math.round(r.width),h:Math.round(r.height),
+      ox:parseFloat(app.style.left||'0')||0,oy:parseFloat(app.style.top||'0')||0};
+    winApply(window.innerWidth-14,window.innerHeight-14,0,0,true);
+    winState.max=true;winState.prev=prev;
+  }else{
+    const p=winState.prev||{w:Math.min(486,window.innerWidth),h:Math.min(940,window.innerHeight-44),ox:0,oy:0};
+    winApply(p.w,p.h,p.ox,p.oy,true);
+  }
+  try{ localStorage.setItem(WIN_KEY,JSON.stringify(winState)); }catch(err){}
+  document.querySelectorAll('#btn-winmax,#cpWinMax').forEach(function(b){
+    b.title=(winState&&winState.max)?'还原窗口':'最大化窗口';
+    b.setAttribute('aria-label',b.title);
+  });
+  requestDraw();
+}
 function syncHandles(){
   const on=winCustom||window.innerWidth>=640;
   app.classList.toggle('rz-on',on);
@@ -8312,7 +8406,10 @@ function syncHandles(){
 function restoreWinSize(){
   let saved=null;
   try{ saved=JSON.parse(localStorage.getItem(WIN_KEY)||'null'); }catch(err){ saved=null; }
-  if(saved&&saved.w&&saved.h) winApply(saved.w,saved.h,saved.ox||0,saved.oy||0,false);
+  if(saved&&saved.w&&saved.h){
+    winApply(saved.w,saved.h,saved.ox||0,saved.oy||0,false);
+    if(saved.max){ winState.max=true; winState.prev=saved.prev||null; }
+  }
 }
 function bindResize(){
   Array.from(app.querySelectorAll('.rz')).forEach(function(handle){
@@ -8458,11 +8555,2064 @@ function init(){
 init();
 </script>
 <script>
+/* ============================================================
+   首页 · 我的图像 · 保存到画廊 · 尺规作图
+   独立增量模块，不改动原有绘图引擎
+============================================================ */
+(function(){
+'use strict';
+var qs=function(s,r){return (r||document).querySelector(s);};
+var qsa=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s));};
+var app=qs('#app');
+var toast=function(m){ if(window.toast) return window.toast(m); };
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+function pad2(n){return String(n).padStart(2,'0');}
+function fmtTime(ts){var d=new Date(ts||Date.now());return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+' '+pad2(d.getHours())+':'+pad2(d.getMinutes());}
+
+/* ---------------- 样式 ---------------- */
+var css=document.createElement('style');
+css.textContent=[
+'.topbar{position:relative;min-height:46px;justify-content:flex-start;padding-left:8px}',
+'.topbar .tabs{display:none}',
+'#btn-apphome{position:absolute;left:8px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:#5b616a;display:grid;place-items:center;cursor:pointer;z-index:2}',
+'#btn-apphome:active{background:#e2e4e8}',
+'#btn-apphome svg{width:19px;height:19px}',
+'#btn-winmax{position:absolute;left:46px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:#5b616a;display:grid;place-items:center;cursor:pointer;z-index:2}',
+'#btn-winmax:active{background:#e2e4e8}',
+'#btn-winmax svg{width:16px;height:16px}',
+'#btn-saveimg svg{width:19px;height:19px}',
+'.hm-screen{position:absolute;inset:0;z-index:90;overflow:auto;padding:26px clamp(16px,4vw,44px) 30px;',
+' background:radial-gradient(820px 480px at 12% -10%,#d9e3ff 0%,transparent 60%),radial-gradient(680px 420px at 96% -6%,#ffe7c4 0%,transparent 56%),#eef2fa;}',
+'.hm-head{display:flex;align-items:center;gap:13px;max-width:860px;margin:0 auto}',
+'.hm-logo{width:46px;height:46px;border-radius:14px;background:linear-gradient(145deg,#5b7cfa,#3a56d4);display:grid;place-items:center;box-shadow:0 8px 18px rgba(76,110,245,.3);flex:none}',
+'.hm-head h2{margin:0;font-size:21px;letter-spacing:.5px;color:#1f2733}',
+'.hm-head p{margin:3px 0 0;font-size:12.5px;color:#6b7688}',
+'.hm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;max-width:860px;margin:24px auto 0}',
+'.hm-card{position:relative;text-align:left;border:0;background:#fff;border-radius:18px;padding:18px 18px 20px;cursor:pointer;font-family:inherit;color:#1f2733;box-shadow:0 10px 26px rgba(30,39,64,.08);transition:transform .18s,box-shadow .18s}',
+'.hm-card:hover{transform:translateY(-3px);box-shadow:0 18px 38px rgba(48,80,214,.16)}',
+'.hm-card:active{transform:translateY(-1px)}',
+'.hm-ic{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;margin-bottom:12px;background:linear-gradient(145deg,#5b7cfa,#3a56d4);box-shadow:0 7px 16px rgba(76,110,245,.28)}',
+'.hm-ic svg{width:23px;height:23px}',
+'.hm-card.c2 .hm-ic{background:linear-gradient(145deg,#8b7cf8,#5b46d6);box-shadow:0 7px 16px rgba(107,86,230,.28)}',
+'.hm-card.c3 .hm-ic{background:linear-gradient(145deg,#34c39a,#12997a);box-shadow:0 7px 16px rgba(18,153,122,.26)}',
+'.hm-card.c4 .hm-ic{background:linear-gradient(145deg,#ffb257,#f2861f);box-shadow:0 7px 16px rgba(242,134,31,.28)}',
+'.hm-card.c5 .hm-ic{background:linear-gradient(145deg,#f0728c,#e0486b);box-shadow:0 7px 16px rgba(224,72,107,.26)}',
+'.hm-card h3{margin:0 0 5px;font-size:15.5px}',
+'.hm-card p{margin:0;font-size:12.5px;line-height:1.62;color:#6b7688}',
+'.hm-badge{position:absolute;right:15px;top:16px;font-size:11.5px;font-weight:700;color:#3857d6;background:#eef2ff;border-radius:999px;padding:3px 10px}',
+'.hm-foot{max-width:860px;margin:20px auto 0;font-size:11.5px;color:#93a0b5;text-align:center;line-height:1.7}',
+'.hm-subhead{display:flex;align-items:center;gap:12px;max-width:1040px;margin:0 auto 4px}',
+'.hm-back{border:0;background:#fff;color:#3857d6;font-family:inherit;font-size:13px;font-weight:700;padding:8px 14px;border-radius:11px;cursor:pointer;box-shadow:0 6px 16px rgba(30,39,64,.08)}',
+'.hm-back:hover{background:#f4f7ff}',
+'.hm-subhead h2{margin:0;font-size:19px}',
+'.hm-subhead .sub{font-size:12px;color:#6b7688;margin:2px 0 0}',
+'.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;max-width:1040px;margin:20px auto 0}',
+'.img-card{border:1px solid #e6ebf5;background:#fff;border-radius:15px;padding:10px;box-shadow:0 6px 16px rgba(30,39,64,.05);display:flex;flex-direction:column;gap:8px}',
+'.img-thumb{height:128px;border-radius:10px;overflow:hidden;background:#f6f8fc;border:1px solid #eef2fa;cursor:zoom-in;display:grid;place-items:center}',
+'.img-thumb img{width:100%;height:100%;object-fit:contain;display:block}',
+'.img-nm{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+'.img-meta{font-size:11px;color:#8a94a6;line-height:1.5}',
+'.img-acts{display:flex;gap:6px}',
+'.img-acts button{border:0;border-radius:9px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;background:#eef2ff;color:#3857d6}',
+'.img-acts button:hover{background:#e2eaff}',
+'.img-acts .del{background:#fff1f4;color:#e11d48}',
+'.img-empty{grid-column:1/-1;background:#fff;border:1px dashed #ccd7ef;border-radius:16px;padding:30px;text-align:center;color:#6b7688;font-size:13px;line-height:1.9}',
+'.img-lightbox{position:fixed;inset:0;z-index:130;background:rgba(16,22,38,.82);display:none;align-items:center;justify-content:center;padding:26px;cursor:zoom-out}',
+'.img-lightbox.show{display:flex}',
+'.img-lightbox img{max-width:100%;max-height:100%;border-radius:10px;box-shadow:0 24px 60px rgba(0,0,0,.4)}',
+'.nm-mask{position:absolute;inset:0;z-index:120;background:rgba(18,26,45,.44);display:none;align-items:center;justify-content:center;padding:20px}',
+'.nm-mask.show{display:flex}',
+'.nm-box{width:min(400px,100%);background:#fff;border-radius:18px;padding:20px;box-shadow:0 28px 64px rgba(18,26,45,.32)}',
+'.nm-box h4{margin:0 0 4px;font-size:16px}',
+'.nm-box p{margin:0 0 13px;font-size:12px;color:#6b7688;line-height:1.6}',
+'.nm-box input{width:100%;box-sizing:border-box;font-family:inherit;font-size:14px;padding:11px 12px;border-radius:11px;border:1.5px solid #dbe3f5;outline:none;background:#fafbff;color:#1f2733}',
+'.nm-box input:focus{border-color:#7d97f2;background:#fff;box-shadow:0 0 0 4px rgba(76,110,245,.12)}',
+'.nm-foot{display:flex;gap:8px;justify-content:flex-end;margin-top:15px}',
+'.nm-foot button{border:0;border-radius:11px;padding:9px 16px;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;background:#f2f4fa;color:#5a6a8c}',
+'.nm-foot .ok{background:linear-gradient(145deg,#5b7cfa,#3a56d4);color:#fff;box-shadow:0 8px 18px rgba(76,110,245,.3)}',
+/* 尺规作图 */
+'.cp-screen{position:absolute;inset:0;z-index:88;background:#fbfcff;display:flex;flex-direction:column}',
+'.cp-screen[hidden]{display:none}',
+'.cp-stage{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;background:#fff}',
+'#cpCv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}',
+'.cp-hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);max-width:92%;background:rgba(24,34,56,.88);color:#fff;font-size:12px;padding:7px 14px;border-radius:999px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+'.cp-radius{position:absolute;left:10px;top:10px;width:240px;max-width:calc(100% - 20px);background:rgba(255,255,255,.97);border:1px solid #e6e9f0;border-radius:12px;box-shadow:0 8px 24px rgba(23,33,58,.13);padding:10px 11px 11px;z-index:6}',
+'.cp-radius[hidden]{display:none}',
+'.cp-r-title{font-size:12px;font-weight:700;color:#3a4150;margin-bottom:7px;letter-spacing:.01em}',
+'.cp-r-seg{display:flex;background:#f1f3f7;border-radius:8px;padding:3px;gap:3px}',
+'.cp-r-opt{flex:1 1 0;border:0;background:transparent;border-radius:6px;height:28px;font-size:12px;font-weight:600;color:#6b7280;cursor:pointer;font-family:inherit;white-space:nowrap;padding:0 6px}',
+'.cp-r-opt.on{background:#fff;color:#2f6bdb;box-shadow:0 1px 3px rgba(16,24,40,.14)}',
+'.cp-r-body{margin-top:8px;font-size:11.5px;line-height:1.55;color:#7a828f}',
+'.cp-r-body b{color:#2f6bdb;font-weight:700}',
+'.cp-r-reset{margin-top:8px;width:100%;height:28px;border:1px solid #d7e1f5;background:#f4f8ff;color:#2f6bdb;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}',
+'.cp-r-reset:active{background:#e7f0ff}',
+'.cp-dlg-btn.primary{background:#2f6bdb;color:#fff;border-color:#2f6bdb}',
+'.cp-dlg-btn.primary:active{filter:brightness(1.06)}',
+'.cp-mask{position:absolute;inset:0;z-index:130;background:rgba(18,26,45,.42);display:none;align-items:center;justify-content:center;padding:20px}',
+'.cp-mask.show{display:flex}',
+'.cp-dlg{width:min(340px,92%);background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(18,26,45,.3);padding:20px 20px 16px}',
+'.cp-dlg-title{font-size:15.5px;font-weight:700;color:#1f2733;margin-bottom:7px}',
+'.cp-dlg-msg{font-size:13px;line-height:1.6;color:#6b7280;margin-bottom:16px}',
+'.cp-dlg-acts{display:flex;gap:9px;justify-content:flex-end}',
+'.cp-dlg-btn{height:34px;padding:0 16px;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;border:1px solid transparent}',
+'.cp-dlg-btn.ghost{background:#f1f3f7;color:#4a5160}',
+'.cp-dlg-btn.ghost:active{background:#e6e9ef}',
+'.cp-dlg-btn.danger{background:#e0574c;color:#fff}',
+'.cp-dlg-btn.danger:active{filter:brightness(.94)}',
+'.cp-r-reset:active{background:#e7f0ff}',
+'.cp-zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;border:1px solid #e3e5e9;border-radius:10px;overflow:hidden;background:rgba(247,248,250,.94);box-shadow:0 1px 2px rgba(16,24,40,.05)}',
+'.cp-zoom button{width:33px;height:31px;border:0;background:transparent;font-size:16px;color:#5b616a;cursor:pointer;display:grid;place-items:center}',
+'.cp-zoom button+button{border-top:1px solid #eceef1}',
+'.cp-zoom button:active{background:#eceef1}',
+'.cp-bar{flex:0 0 auto;display:flex;align-items:center;gap:3px;min-height:46px;height:auto;flex-wrap:wrap;padding:5px 8px;row-gap:4px;background:#f7f8fa;border-bottom:1px solid #ebedef}',
+'.cp-tools{flex:1 1 220px;min-width:0;display:flex;align-items:center;gap:3px;flex-wrap:wrap;overflow:visible}',
+'.cp-tools::-webkit-scrollbar{display:none}',
+'.cp-acts{flex:0 0 auto;display:flex;align-items:center;gap:3px;margin-left:4px}',
+'.cp-sep{width:1px;height:26px;background:#e4e6ea;margin:0 4px;flex:0 0 auto}',
+'.cp-tool{width:40px;height:36px;flex:0 0 auto;border:0;background:transparent;border-radius:8px;color:#4a4f57;display:grid;place-items:center;cursor:pointer;font-family:inherit}',
+'.cp-tool:active{background:#e6e8eb}',
+'.cp-tool svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}',
+'.cp-tool .tg{font-size:19px;line-height:1;font-weight:500}',
+'.cp-tool.on{background:#dfeafa;color:#2f6bdb}',
+'.cp-tool.wide{width:auto;padding:0 11px;font-size:12.5px;font-weight:600;white-space:nowrap}',
+'.cp-tool.danger{color:#d9534f}',
+'.cp-sep{width:1px;height:26px;background:#e4e6ea;margin:0 4px;flex:0 0 auto}',
+'.cp-toolbar{flex:0 0 auto;height:47px;display:flex;align-items:center;gap:2px;padding:0 6px;background:#f1f2f4;border-top:1px solid #ebeced}',
+'.cp-tbtn{width:38px;height:38px;border:0;background:transparent;border-radius:9px;color:#3f444b;display:grid;place-items:center;cursor:pointer}',
+'.cp-tbtn:active{background:#e2e4e8}',
+'.cp-tbtn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}',
+'.cp-tbtn.danger{color:#d9534f}',
+'.cp-tbtn.wide{width:auto;padding:0 12px;font-size:12.5px;font-weight:600}',
+'.cp-save{height:34px;padding:0 14px;border:0;border-radius:9px;background:linear-gradient(145deg,#5b7cfa,#3a56d4);color:#fff;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;box-shadow:0 6px 14px rgba(76,110,245,.28);white-space:nowrap}',
+'.cp-save:active{filter:brightness(1.06)}',
+].join('\n');
+document.head.appendChild(css);
+
+/* ---------------- IndexedDB 图像库 ---------------- */
+var DB='fnplot-images', STORE='imgs';
+function idbOpen(){
+  return new Promise(function(res,rej){
+    var r=indexedDB.open(DB,1);
+    r.onupgradeneeded=function(){ if(!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE,{keyPath:'id'}); };
+    r.onsuccess=function(){res(r.result);};
+    r.onerror=function(){rej(r.error);};
+  });
+}
+function idbTx(mode,fn){
+  return idbOpen().then(function(db){
+    return new Promise(function(res,rej){
+      var tx=db.transaction(STORE,mode), st=tx.objectStore(STORE);
+      var req=fn(st);
+      tx.oncomplete=function(){res(req&&req.result!==undefined?req.result:undefined);};
+      tx.onerror=function(){rej(tx.error);};
+    });
+  });
+}
+function imgAdd(rec){return idbTx('readwrite',function(st){return st.put(rec);});}
+function imgAll(){return idbTx('readonly',function(st){return st.getAll();});}
+function imgDel(id){return idbTx('readwrite',function(st){return st.delete(id);});}
+
+/* ---------------- 命名弹窗 ---------------- */
+var mask=document.createElement('div');
+mask.className='nm-mask';
+mask.innerHTML='<div class="nm-box"><h4 id="nmTitle">保存图像</h4><p id="nmHint"></p>'+
+ '<input id="nmInput" maxlength="40" autocomplete="off">'+
+ '<div class="nm-foot"><button id="nmCancel" type="button">取消</button><button class="ok" id="nmOk" type="button">保存</button></div></div>';
+app.appendChild(mask);
+var nmTitle=qs('#nmTitle',mask),nmHint=qs('#nmHint',mask),nmInput=qs('#nmInput',mask);
+function askName(opt){
+  return new Promise(function(resolve){
+    nmTitle.textContent=opt.title||'保存图像';
+    nmHint.textContent=opt.hint||'';
+    nmInput.value=opt.value||'';
+    mask.classList.add('show');
+    setTimeout(function(){nmInput.focus();nmInput.select();},50);
+    function close(v){mask.classList.remove('show');nmOk.onclick=null;nmCancel.onclick=null;mask.onmousedown=null;nmInput.onkeydown=null;resolve(v);}
+    nmOk.onclick=function(){var v=nmInput.value.trim(); if(!v){nmInput.focus();return;} close(v);};
+    nmCancel.onclick=function(){close(null);};
+    mask.onmousedown=function(e){if(e.target===mask)close(null);};
+    nmInput.onkeydown=function(e){if(e.key==='Enter')nmOk.click();if(e.key==='Escape')close(null);};
+  });
+}
+
+/* ---------------- 首页 / 我的图像 ---------------- */
+var TYPE_NAME={func:'函数图像',three:'立体图形',geo:'几何图形',compass:'尺规作图'};
+var home=document.createElement('div');
+home.className='hm-screen';home.id='homeScreen';
+home.innerHTML=
+ '<div class="hm-head"><div class="hm-logo">'+
+ '<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 5-7 4 5"/><path d="M3 20h18"/></svg></div>'+
+ '<div><h2>数形工坊</h2><p>函数图像 · 立体图形 · 几何图形 · 尺规作图</p></div></div>'+
+ '<div class="hm-grid">'+
+  card('c1','func','<path d="M3 17l5-6 4 4 5-7 4 5"/><path d="M3 20h18"/>','函数图像','输入表达式，实时绘制曲线；可缩放、平移、查看读数。')+
+  card('c2','three','<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 3v18M4 7.5l8 4.5 8-4.5"/>','立体图形','长方体、球、圆柱、圆锥、棱柱等，可旋转视角、改尺寸。')+
+  card('c3','geo','<path d="M12 3.6l8.2 6-3.1 9.6h-10.2l-3.1-9.6z"/>','几何图形','点、线、多边形、圆、扇形与角，边长角度实时计算。')+
+  card('c4','compass','<circle cx="12" cy="12" r="8.2"/><path d="M12 3.8v16.4M3.8 12h16.4"/>','尺规作图','直尺画直线线段、圆规画圆，作垂线、平行线、角平分线与中垂线。')+
+  card('c5','mine','<path d="M3.5 7.2h5.1l1.6 2.1h10.3v9.4H3.5z"/><path d="M3.5 7.2V5.4h5.9l1.4 1.8"/>','我的图像','查看保存在本机的图像，可下载或删除。','<span class="hm-badge" id="mineBadge">0 张</span>')+
+ '</div>'+
+ '<div class="hm-foot">图像仅保存在当前浏览器（本机）；清除浏览器数据或更换设备后会丢失。</div>';
+app.appendChild(home);
+
+function card(cls,go,svg,title,desc,badge){
+  return '<button class="hm-card '+cls+'" data-go="'+go+'" type="button">'+
+   (badge||'')+
+   '<div class="hm-ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+svg+'</svg></div>'+
+   '<h3>'+title+'</h3><p>'+desc+'</p></button>';
+}
+
+var gallery=document.createElement('div');
+gallery.className='hm-screen';gallery.id='mineScreen';gallery.hidden=true;
+gallery.innerHTML=
+ '<div class="hm-subhead"><button class="hm-back" id="mineBack" type="button">‹ 主界面</button>'+
+ '<div><h2>我的图像</h2><div class="sub">保存在本机的绘图截图，可下载为 PNG 或删除</div></div></div>'+
+ '<div class="img-grid" id="imgGrid"></div>';
+app.appendChild(gallery);
+
+var lightbox=document.createElement('div');
+lightbox.className='img-lightbox';lightbox.id='imgLightbox';
+lightbox.innerHTML='<img alt="预览">';
+app.appendChild(lightbox);
+
+var imgUrls={};
+function updateBadge(){
+  return imgAll().then(function(list){
+    var b=qs('#mineBadge'); if(b) b.textContent=list.length+' 张';
+    return list;
+  }).catch(function(){return [];});
+}
+function renderGallery(){
+  var grid=qs('#imgGrid',gallery);
+  return imgAll().then(function(list){
+    list.sort(function(a,b){return b.time-a.time;});
+    Object.keys(imgUrls).forEach(function(k){URL.revokeObjectURL(imgUrls[k]);delete imgUrls[k];});
+    if(!list.length){
+      grid.innerHTML='<div class="img-empty">还没有保存的图像。<br>在函数、立体、几何或尺规作图里点「保存」，截图会出现在这里。</div>';
+      return;
+    }
+    grid.innerHTML=list.map(function(r){
+      var url=URL.createObjectURL(r.blob); imgUrls[r.id]=url;
+      return '<div class="img-card" data-id="'+esc(r.id)+'">'+
+        '<div class="img-thumb" data-act="view"><img src="'+url+'" alt="'+esc(r.name)+'"></div>'+
+        '<div class="img-nm">'+esc(r.name)+'</div>'+
+        '<div class="img-meta">'+esc(TYPE_NAME[r.type]||'图像')+' · '+fmtTime(r.time)+'</div>'+
+        '<div class="img-acts">'+
+          '<button type="button" data-act="dl">下载</button>'+
+          '<button type="button" class="del" data-act="del">删除</button>'+
+        '</div></div>';
+    }).join('');
+  }).catch(function(e){grid.innerHTML='<div class="img-empty">图像库打开失败：'+esc(e&&e.message||e)+'</div>';});
+}
+gallery.addEventListener('click',function(e){
+  var btn=e.target.closest('button[data-act]');
+  var card=e.target.closest('.img-card');
+  if(!card) return;
+  var id=card.dataset.id;
+  if(e.target.closest('[data-act="view"]')){
+    var img=qs('img',lightbox); img.src=imgUrls[id]||''; lightbox.classList.add('show'); return;
+  }
+  if(!btn) return;
+  var act=btn.dataset.act;
+  if(act==='dl'){
+    imgAll().then(function(list){
+      var r=list.filter(function(x){return x.id===id;})[0]; if(!r) return;
+      var a=document.createElement('a');
+      a.href=URL.createObjectURL(r.blob); a.download=r.name+'.png'; a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+    });
+  }else if(act==='del'){
+    if(!window.confirm('确定删除这张图像？')) return;
+    imgDel(id).then(function(){return renderGallery();}).then(updateBadge);
+  }
+});
+lightbox.addEventListener('click',function(){lightbox.classList.remove('show');});
+qs('#mineBack',gallery).addEventListener('click',function(){showHome();});
+
+function showHome(){
+  gallery.hidden=true;
+  if(typeof compass!=='undefined') compass.hidden=true;
+  home.hidden=false;
+  updateBadge();
+}
+function hideHome(){ home.hidden=true; }
+
+home.addEventListener('click',function(e){
+  var c=e.target.closest('.hm-card'); if(!c) return;
+  var go=c.dataset.go;
+  hideHome();
+  if(typeof compass!=='undefined') compass.hidden=(go!=='compass');
+  if(go==='mine'){ gallery.hidden=false; renderGallery(); return; }
+  if(go==='compass'){ openCompass(); return; }
+  if(window.setTab) window.setTab(go);
+});
+
+/* 顶栏主界面按钮 */
+var homeBtn=document.createElement('button');
+homeBtn.id='btn-apphome';homeBtn.type='button';homeBtn.title='返回主界面';homeBtn.setAttribute('aria-label','返回主界面');
+homeBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.4l8-6.6 8 6.6"/><path d="M6.4 10.4V20h11.2v-9.6"/></svg>';
+qs('.topbar').insertBefore(homeBtn,qs('.tabs'));
+homeBtn.addEventListener('click',showHome);
+
+/* 最大化 / 还原窗口（双击顶栏空白处同样触发） */
+var maxBtn=document.createElement('button');
+maxBtn.id='btn-winmax';maxBtn.type='button';maxBtn.title='最大化窗口（双击顶栏也可）';maxBtn.setAttribute('aria-label','最大化窗口');
+maxBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>';
+qs('.topbar').insertBefore(maxBtn,qs('.tabs'));
+maxBtn.addEventListener('click',function(){ if(window.winToggleMax) window.winToggleMax(); });
+qs('.topbar').addEventListener('dblclick',function(e){
+  if(e.target.closest('button,input,textarea,.tabs,.row,.panel'))return;
+  if(window.winToggleMax) window.winToggleMax();
+});
+
+/* 工具栏保存按钮 */
+var saveBtn=document.createElement('button');
+saveBtn.className='tbtn';saveBtn.id='btn-saveimg';saveBtn.type='button';saveBtn.title='保存到我的图像';saveBtn.setAttribute('aria-label','保存到我的图像');
+saveBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.5-4.5 3 3 2.5-2.5 5 4"/></svg>';
+var gear=qs('#btn-gear');
+if(gear) gear.parentNode.insertBefore(saveBtn,gear);
+
+function defaultImgName(type){
+  var d=new Date();
+  return (TYPE_NAME[type]||'图像')+'-'+d.getFullYear()+pad2(d.getMonth()+1)+pad2(d.getDate())+'-'+pad2(d.getHours())+pad2(d.getMinutes());
+}
+function saveCanvas(canvas,type){
+  if(!canvas) return;
+  canvas.toBlob(function(blob){
+    if(!blob){ toast('保存失败：画布为空或浏览器不支持'); return; }
+    askName({title:'保存到我的图像',hint:'给这张图起个名字，之后可在「我的图像」里下载或删除。',value:defaultImgName(type)}).then(function(name){
+      if(!name) return;
+      var rec={id:'i'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36),name:name,type:type,time:Date.now(),blob:blob};
+      imgAdd(rec).then(function(){
+        toast('已保存到「我的图像」'); updateBadge();
+      }).catch(function(err){ toast('保存失败：存储空间可能已满'); });
+    });
+  },'image/png');
+}
+saveBtn.addEventListener('click',function(){
+  var tab=(typeof S!=='undefined'&&S.tab)?S.tab:'func';
+  saveCanvas(qs('#cv'),tab);
+});
+
+/* ============================================================
+   尺规作图
+============================================================ */
+var compass=document.createElement('div');
+compass.className='cp-screen';compass.id='compassScreen';compass.hidden=true;
+compass.innerHTML=
+ '<div class="cp-bar">'+
+  '<button class="cp-tool" id="cpBack" type="button" title="返回主界面" aria-label="返回主界面"><svg viewBox="0 0 24 24"><path d="M4 11.4l8-6.6 8 6.6"/><path d="M6.4 10.4V20h11.2v-9.6"/></svg></button>'+
+  '<button class="cp-tool" id="cpWinMax" type="button" title="最大化窗口" aria-label="最大化窗口"><svg viewBox="0 0 24 24"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg></button>'+
+  '<span class="cp-sep"></span>'+
+  '<div class="cp-tools" id="cpBar"></div>'+
+  '<span class="cp-sep"></span>'+
+  '<div class="cp-acts">'+
+   '<button class="cp-tool" id="cpUndo" type="button" title="撤销" aria-label="撤销"><svg viewBox="0 0 24 24"><path d="M9 8H5v-4"/><path d="M5 8c5.4-3.6 12-1.9 14 2.2 2 4.1.5 9.1-3.6 11.1-3 1.5-6.2.8-8.2-1.3"/></svg></button>'+
+   '<button class="cp-tool wide" id="cpClear" type="button">清空</button>'+
+   '<button class="cp-save" id="cpSave" type="button">保存</button>'+
+  '</div>'+
+ '</div>'+
+ '<div class="cp-stage"><canvas id="cpCv"></canvas>'+
+  '<div class="cp-radius" id="cpRadius" hidden>'+
+   '<div class="cp-r-title">圆规半径</div>'+
+   '<div class="cp-r-seg">'+
+    '<button type="button" class="cp-r-opt" data-rmode="free">自由半径</button>'+
+    '<button type="button" class="cp-r-opt" data-rmode="unit">选中长度</button>'+
+   '</div>'+
+   '<div class="cp-r-body" id="cpRBody"></div>'+
+  '</div>'+
+  '<div class="cp-mask" id="cpMask" hidden>'+
+   '<div class="cp-dlg" role="dialog" aria-modal="true">'+
+    '<div class="cp-dlg-title" id="cpDlgTitle">确认操作</div>'+
+    '<div class="cp-dlg-msg" id="cpDlgMsg"></div>'+
+    '<div class="cp-dlg-acts">'+
+     '<button type="button" class="cp-dlg-btn ghost" id="cpDlgCancel">取消</button>'+
+     '<button type="button" class="cp-dlg-btn danger" id="cpDlgOk">确定</button>'+
+    '</div>'+
+   '</div>'+
+  '</div>'+
+  '<div class="cp-hint" id="cpHint">选择工具后，在画布上点击作图；拖动空白处可平移</div>'+
+  '<div class="cp-zoom"><button id="cpZin" type="button" title="放大">+</button><button id="cpZout" type="button" title="缩小">−</button><button id="cpZreset" type="button" title="复位视图">↺</button></div>'+
+ '</div>';
+app.appendChild(compass);
+
+var cpCv=qs('#cpCv',compass), cpCtx=cpCv.getContext('2d');
+var cpHint=qs('#cpHint',compass);
+/* 尺规画布统一黑色十字光标（细白边保证压在网格上也清晰） */
+(function(){
+  try{
+    var cc=document.createElement('canvas');cc.width=26;cc.height=26;
+    var cx=cc.getContext('2d');cx.lineCap='round';
+    function cpCross(color,w){
+      cx.strokeStyle=color;cx.lineWidth=w;cx.beginPath();
+      cx.moveTo(13,2.5);cx.lineTo(13,9.5);
+      cx.moveTo(13,16.5);cx.lineTo(13,23.5);
+      cx.moveTo(2.5,13);cx.lineTo(9.5,13);
+      cx.moveTo(16.5,13);cx.lineTo(23.5,13);cx.stroke();
+    }
+    cpCross('#ffffff',3.6);cpCross('#111827',1.6);
+    cpCv.style.cursor='url("'+cc.toDataURL('image/png')+'") 13 13, crosshair';
+  }catch(e){}
+})();
+var CP_TOOLS=[
+ {t:'pan',label:'平移画板',svg:'<path d="M5 3l7.8 18 2.6-6.6 6.4-2.8z" fill="currentColor" fill-opacity=".08"/><path d="M13 15l4.5 5"/>'},
+ {t:'seg',label:'尺子',svg:'<rect x="3" y="8.5" width="18" height="7" rx="1.4"/><path d="M7 8.5v2.6M11 8.5v3.6M15 8.5v2.6M19 8.5v3.6"/>'},
+ {t:'circle',label:'圆规',svg:'<path d="M12 3.5v3"/><circle cx="12" cy="13" r="7.2"/><circle cx="12" cy="13" r="1.5" fill="currentColor" stroke="none"/>'},
+ {t:'pointon',label:'线上点',svg:'<path d="M3 12h6.5M14.5 12H21"/><circle cx="12" cy="12" r="2.7" fill="currentColor" stroke="none"/>'},
+ {t:'intersect',label:'交点',svg:'<path d="M4 5l16 14M20 5L4 19"/>'},
+ {t:'eraser',label:'橡皮',svg:'<path d="M14.6 4.4l5 5a2 2 0 0 1 0 2.8L12 19.8H7.4L4.4 16.8a2 2 0 0 1 0-2.8l7.4-7.4a2 2 0 0 1 2.8 0z"/><path d="M9.2 9.8l5 5"/><path d="M4 20.2h16"/>'}
+];
+var cpBar=qs('#cpBar',compass);
+var cpRadiusPanel=qs('#cpRadius',compass),cpRBody=qs('#cpRBody',compass);
+function cpUpdateRadiusPanel(){
+  if(!cpRadiusPanel)return;
+  cpRadiusPanel.hidden=CP.tool!=='circle';
+  qsa('.cp-r-opt',cpRadiusPanel).forEach(function(b){b.classList.toggle('on',b.dataset.rmode===CP.radiusMode);});
+  if(CP.radiusMode==='free'){
+    cpRBody.innerHTML='按住圆心向外拖出虚线圆，松手即固定；沿虚线拖动可画弧。在虚线上右键可隐藏，再点圆心重新显示。';
+  }else if(!(CP.unitR>0)){
+    cpRBody.innerHTML='按住起点拖动一段距离以设定单位长度；终点靠近点时会自动吸附，此后所画弧均采用该长度。';
+  }else{
+    cpRBody.innerHTML='当前单位长度为 <b>'+CP.unitR.toFixed(2)+'</b>，画布上的蓝色虚线即该长度参照。点圆心出现虚线圆，沿圆拖动画弧；右键隐藏，再点圆心显示。'+
+      '<button type="button" class="cp-r-reset" id="cpRReset">重新拖选长度</button>';
+  }
+}
+var cpMask=qs('#cpMask',compass),cpDlgTitle=qs('#cpDlgTitle',compass),cpDlgMsg=qs('#cpDlgMsg',compass),
+    cpDlgOk=qs('#cpDlgOk',compass),cpDlgCancel=qs('#cpDlgCancel',compass);
+function cpConfirm(opt){
+  return new Promise(function(resolve){
+    cpDlgTitle.textContent=opt.title||'确认操作';
+    cpDlgMsg.textContent=opt.msg||'';
+    cpDlgOk.textContent=opt.okText||'确定';
+    cpDlgOk.classList.toggle('danger',!!opt.danger);
+    cpDlgOk.classList.toggle('primary',!opt.danger);
+    cpMask.hidden=false;
+    requestAnimationFrame(function(){cpMask.classList.add('show');});
+    function close(v){
+      cpMask.classList.remove('show');cpMask.hidden=true;
+      cpDlgOk.onclick=null;cpDlgCancel.onclick=null;cpMask.onmousedown=null;
+      document.removeEventListener('keydown',onKey);
+      resolve(v);
+    }
+    function onKey(e){if(e.key==='Escape')close(false);if(e.key==='Enter')close(true);}
+    cpDlgOk.onclick=function(){close(true);};
+    cpDlgCancel.onclick=function(){close(false);};
+    cpMask.onmousedown=function(e){if(e.target===cpMask)close(false);};
+    document.addEventListener('keydown',onKey);
+  });
+}
+cpBar.innerHTML=CP_TOOLS.map(function(t){
+  return '<button class="cp-tool" data-tool="'+t.t+'" title="'+t.label+'" aria-label="'+t.label+'" type="button">'+
+    (t.svg?'<svg viewBox="0 0 24 24">'+t.svg+'</svg>':'<span class="tg">'+t.txt+'</span>')+
+    '</button>';
+}).join('');
+
+var CP_HINT={
+ pan:'按住拖动平移画板；此工具只移动画面，不会移动或放置点',
+ pencil:'按住拖动自由画线；单击可放一个点',
+ eraser:'按住拖动，擦痕覆盖的图形会先高亮；松开左键才删除，拖动中按右键可取消',
+ select:'拖动点移动；点选图形后可删除',
+ point:'点击画布放点，靠近已有点会自动吸附',
+ line:'依次点两个点，画出直线',
+ seg:'依次点两个点，画出线段',
+ circle:'按住圆心向外拖出虚线圆，松手后固定；沿虚线拖动即可画弧，转满一圈即为圆。画完在虚线上右键可隐藏虚线，再点圆心可重新显示',
+ pointon:'在线段、弧或圆上点击，放置一个随图形移动的点；按住已放的点可沿轨迹拖动',
+ intersect:'在两条线（或线与圆）的交点附近点击',
+ bisect:'依次点：角的一边上的点、顶点、另一边上的点',
+ midperp:'依次点线段的两个端点，作垂直平分线',
+ perp:'先点垂线经过的点，再点一条直线',
+ para:'先点平行线经过的点，再点一条直线'
+};
+
+var CP={
+ pts:[],lines:[],circles:[],arcs:[],strokes:[],guide:{},radii:{},tool:'seg',pending:[],sel:null,drag:null,pan:null,stroke:null,arcDrag:null,measure:null,
+ radiusMode:'free',unitR:null,unitLine:null,
+ view:{cx:0,cy:0,unit:42},W:0,H:0,DPR:1,undo:[],letter:0,hover:null
+};
+function cpLetter(){var n=CP.letter++;var s='';n++;while(n>0){var m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26);}return s;}
+function cpSnapshot(){return JSON.stringify({pts:CP.pts,lines:CP.lines,circles:CP.circles,arcs:CP.arcs,strokes:CP.strokes,letter:CP.letter});}
+function cpPushUndo(){CP.undo.push(cpSnapshot());if(CP.undo.length>40)CP.undo.shift();cpScheduleSave();}
+/* 同一次点击/拖动里，新增点和最终画线只压一次栈，避免撤销要按很多次 */
+var cpUndoArmed=false;
+function cpEnsureUndo(){if(!cpUndoArmed){cpPushUndo();cpUndoArmed=true;}}
+/* 工程自动保存（矢量数据，可二次编辑） */
+var CP_SAVE_KEY='fnplot.compass.v1',cpSaveTimer=null,cpLoaded=false;
+function cpScheduleSave(){clearTimeout(cpSaveTimer);cpSaveTimer=setTimeout(cpSaveState,350);}
+function cpSaveState(){
+  try{
+    localStorage.setItem(CP_SAVE_KEY,JSON.stringify({
+      pts:CP.pts,lines:CP.lines,circles:CP.circles,arcs:CP.arcs,strokes:CP.strokes,letter:CP.letter,view:CP.view,
+      radiusMode:CP.radiusMode,unitR:CP.unitR,unitLine:CP.unitLine,radii:CP.radii
+    }));
+  }catch(err){}
+}
+function cpLoadState(){
+  if(cpLoaded)return;cpLoaded=true;
+  try{
+    var d=JSON.parse(localStorage.getItem(CP_SAVE_KEY)||'null');
+    if(!d)return;
+    if(Array.isArray(d.pts))CP.pts=d.pts;
+    if(Array.isArray(d.lines))CP.lines=d.lines;
+    if(Array.isArray(d.circles))CP.circles=d.circles;
+    if(Array.isArray(d.arcs))CP.arcs=d.arcs;
+    if(Array.isArray(d.strokes))CP.strokes=d.strokes;
+    if(typeof d.letter==='number')CP.letter=d.letter;
+    if(d.view&&isFinite(d.view.cx))CP.view=d.view;
+    if(d.radiusMode==='unit'||d.radiusMode==='free')CP.radiusMode=d.radiusMode;
+    if(isFinite(d.unitR)&&d.unitR>0)CP.unitR=d.unitR;
+    if(d.unitLine&&isFinite(d.unitLine.sx)&&isFinite(d.unitLine.ex))CP.unitLine=d.unitLine;
+    if(d.radii&&typeof d.radii==='object')CP.radii=d.radii;
+  }catch(err){}
+}
+function cpUndo(){if(!CP.undo.length){toast('没有可撤销的操作');return;}var d=JSON.parse(CP.undo.pop());CP.pts=d.pts;CP.lines=d.lines;CP.circles=d.circles;CP.arcs=d.arcs||[];CP.strokes=d.strokes||[];CP.letter=d.letter;CP.pending=[];CP.sel=null;CP.stroke=null;CP.arcDrag=null;CP.measure=null;cpDraw();cpScheduleSave();}
+
+function cpResize(){
+  var r=cpCv.getBoundingClientRect();
+  var w=Math.max(1,Math.round(r.width)),h=Math.max(1,Math.round(r.height));
+  var dpr=Math.min(3,window.devicePixelRatio||1);
+  if(w===CP.W&&h===CP.H&&cpCv.width===Math.round(w*dpr))return;
+  CP.W=w;CP.H=h;CP.DPR=dpr;cpCv.width=Math.round(w*dpr);cpCv.height=Math.round(h*dpr);
+  cpCtx.setTransform(dpr,0,0,dpr,0,0);
+}
+function w2s(x,y){return {x:(x-CP.view.cx)*CP.view.unit+CP.W/2,y:CP.H/2-(y-CP.view.cy)*CP.view.unit};}
+function s2w(px,py){return {x:CP.view.cx+(px-CP.W/2)/CP.view.unit,y:CP.view.cy-(py-CP.H/2)/CP.view.unit};}
+function cpDist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function cpPoint(id){return CP.pts.filter(function(p){return p.id===id;})[0]||null;}
+
+/* 派生几何：构造线/交点的实时位置 */
+function cpGeom(){
+  var P={},L={},C={};
+  CP.pts.forEach(function(p){P[p.id]={x:p.x,y:p.y};});
+  function dir(a,b){var dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;return {x:dx/l,y:dy/l};}
+  CP.lines.forEach(function(ln){
+    var a=P[ln.a],b=P[ln.b],o={x1:0,y1:0,x2:0,y2:0,kind:ln.kind,foot:null};
+    if(!a||!b)return;
+    if(ln.kind==='seg'){o.x1=a.x;o.y1=a.y;o.x2=b.x;o.y2=b.y;}
+    else if(ln.kind==='bisect'){
+      var v=P[ln.v]||a;var u1=dir(v,a),u2=dir(v,b);var d={x:u1.x+u2.x,y:u1.y+u2.y};
+      var dl=Math.hypot(d.x,d.y);
+      if(dl<1e-6){d={x:-(u1.y),y:u1.x};}else{d.x/=dl;d.y/=dl;}
+      o.x1=v.x;o.y1=v.y;o.x2=v.x+d.x*4000;o.y2=v.y+d.y*4000;o.v=v;o.r=cpDist(v,a);
+    }else if(ln.kind==='midperp'){
+      var m={x:(a.x+b.x)/2,y:(a.y+b.y)/2},dd=dir(a,b),n={x:-dd.y,y:dd.x};
+      o.x1=m.x-n.x*4000;o.y1=m.y-n.y*4000;o.x2=m.x+n.x*4000;o.y2=m.y+n.y*4000;o.m=m;o.r=cpDist(a,b)*0.62;
+    }else if(ln.kind==='perp'||ln.kind==='para'){
+      var p=P[ln.p]||a,dd2=dir(a,b),n2={x:-dd2.y,y:dd2.x};
+      if(ln.kind==='perp'){
+        o.x1=p.x-n2.x*4000;o.y1=p.y-n2.y*4000;o.x2=p.x+n2.x*4000;o.y2=p.y+n2.y*4000;
+        var t=((p.x-a.x)*dd2.x+(p.y-a.y)*dd2.y);
+        o.foot={x:a.x+dd2.x*t,y:a.y+dd2.y*t};
+      }else{
+        o.x1=p.x-dd2.x*4000;o.y1=p.y-dd2.y*4000;o.x2=p.x+dd2.x*4000;o.y2=p.y+dd2.y*4000;
+      }
+    }else{
+      var d0=dir(a,b);
+      o.x1=a.x-d0.x*4000;o.y1=a.y-d0.y*4000;o.x2=a.x+d0.x*4000;o.y2=a.y+d0.y*4000;
+    }
+    L[ln.id]=o;
+  });
+  CP.circles.forEach(function(c){
+    var ce=P[c.c],rp=P[c.r]; if(!ce||!rp)return;
+    C[c.id]={x:ce.x,y:ce.y,r:cpDist(ce,rp)};
+  });
+  CP.arcs.forEach(function(a){
+    var ce=P[a.c]; if(!ce)return;
+    C[a.id]={x:ce.x,y:ce.y,r:a.r,arc:a};
+  });
+  /* 交点、线上点：随父图形实时更新位置 */
+  CP.pts.forEach(function(p){
+    if(!p.on)return;
+    if(p.on.k==='isx'){
+      var hit=cpIntersectObjs(p.on.a,p.on.b,L,C);
+      if(hit){p.x=hit.x;p.y=hit.y;}
+    }else if(p.on.k==='seg'||p.on.k==='line'){
+      var o=L[p.on.id];
+      if(o){var t=Math.max(0,Math.min(1,p.on.t==null?0.5:p.on.t));
+        p.x=o.x1+(o.x2-o.x1)*t;p.y=o.y1+(o.y2-o.y1)*t;}
+    }else if(p.on.k==='arc'||p.on.k==='circle'){
+      var c=C[p.on.id];
+      if(c&&isFinite(p.on.th)){p.x=c.x+c.r*Math.cos(p.on.th);p.y=c.y+c.r*Math.sin(p.on.th);}
+    }
+  });
+  return {P:P,L:L,C:C};
+}
+function cpLineLine(p1,d1,p2,d2){
+  var den=d1.x*d2.y-d1.y*d2.x;
+  if(Math.abs(den)<1e-9)return null;
+  var t=((p2.x-p1.x)*d2.y-(p2.y-p1.y)*d2.x)/den;
+  return {x:p1.x+d1.x*t,y:p1.y+d1.y*t};
+}
+function cpLineCircle(o,c){
+  var dx=o.x2-o.x1,dy=o.y2-o.y1,l2=dx*dx+dy*dy||1;
+  var t=((c.x-o.x1)*dx+(c.y-o.y1)*dy)/l2;
+  var fx=o.x1+dx*t,fy=o.y1+dy*t;
+  var dist=Math.hypot(c.x-fx,c.y-fy);
+  if(dist>c.r+1e-6)return [];
+  var h=Math.sqrt(Math.max(0,c.r*c.r-dist*dist));
+  var ux=dx/Math.sqrt(l2),uy=dy/Math.sqrt(l2);
+  return [{x:fx+ux*h,y:fy+uy*h},{x:fx-ux*h,y:fy-uy*h}];
+}
+function cpCircleCircle(c1,c2){
+  var dx=c2.x-c1.x,dy=c2.y-c1.y,d=Math.hypot(dx,dy);
+  if(d<1e-6||d>c1.r+c2.r||d<Math.abs(c1.r-c2.r))return [];
+  var a=(c1.r*c1.r-c2.r*c2.r+d*d)/(2*d);
+  var h=Math.sqrt(Math.max(0,c1.r*c1.r-a*a));
+  var mx=c1.x+dx*a/d,my=c1.y+dy*a/d,ux=-dy/d,uy=dx/d;
+  return [{x:mx+ux*h,y:my+uy*h},{x:mx-ux*h,y:my-uy*h}];
+}
+function cpSegParam(o,pt){
+  var dx=o.x2-o.x1,dy=o.y2-o.y1,l2=dx*dx+dy*dy||1;
+  return ((pt.x-o.x1)*dx+(pt.y-o.y1)*dy)/l2;
+}
+/* 交点是否真的落在线段范围内（构造线/直线是无限的，不限制） */
+function cpInSeg(o,pt){var t=cpSegParam(o,pt);return t>=-1e-6&&t<=1+1e-6;}
+function cpArcOf(id){return CP.arcs.filter(function(x){return x.id===id;})[0]||null;}
+function cpNorm2pi(t){while(t<0)t+=Math.PI*2;while(t>=Math.PI*2)t-=Math.PI*2;return t;}
+/* 点是否落在弧的扫掠范围内（sweep 带符号；full 或接近整圈视为圆） */
+function cpArcContains(arc,cx,cy,pt,pad){
+  if(!arc)return true;
+  if(arc.full||Math.abs(arc.sweep)>=Math.PI*2-1e-4)return true;
+  var th=Math.atan2(pt.y-cy,pt.x-cx);
+  var prog=arc.sweep>=0?cpNorm2pi(th-arc.a0):cpNorm2pi(arc.a0-th);
+  return prog<=Math.abs(arc.sweep)+(pad==null?1e-4:pad);
+}
+function cpIntersectObjs(id1,id2,L,C){
+  var a=CP.lines.filter(function(x){return x.id===id1;})[0];
+  var b=CP.lines.filter(function(x){return x.id===id2;})[0];
+  var ca=CP.circles.filter(function(x){return x.id===id1;})[0]||cpArcOf(id1);
+  var cb=CP.circles.filter(function(x){return x.id===id2;})[0]||cpArcOf(id2);
+  if(a&&b){
+    var o1=L[id1],o2=L[id2]; if(!o1||!o2)return null;
+    var d1={x:o1.x2-o1.x1,y:o1.y2-o1.y1},d2={x:o2.x2-o2.x1,y:o2.y2-o2.y1};
+    var l1=Math.hypot(d1.x,d1.y)||1,l2=Math.hypot(d2.x,d2.y)||1;
+    var pt=cpLineLine({x:o1.x1,y:o1.y1},{x:d1.x/l1,y:d1.y/l1},{x:o2.x1,y:o2.y1},{x:d2.x/l2,y:d2.y/l2});
+    if(!pt)return null;
+    if(a.kind==='seg'&&!cpInSeg(o1,pt))return null;
+    if(b.kind==='seg'&&!cpInSeg(o2,pt))return null;
+    return pt;
+  }
+  if(a&&cb){
+    var o=L[id1],cc=C[id2];if(!o||!cc)return null;
+    var hits=cpLineCircle(o,cc);
+    if(a.kind==='seg')hits=hits.filter(function(q){return cpInSeg(o,q);});
+    var arcB=cpArcOf(id2);
+    if(arcB)hits=hits.filter(function(q){return cpArcContains(arcB,cc.x,cc.y,q);});
+    return hits[0]||null;
+  }
+  if(ca&&b){
+    var oo=L[id2],cc2=C[id1];if(!oo||!cc2)return null;
+    var hits2=cpLineCircle(oo,cc2);
+    if(b.kind==='seg')hits2=hits2.filter(function(q){return cpInSeg(oo,q);});
+    var arcA=cpArcOf(id1);
+    if(arcA)hits2=hits2.filter(function(q){return cpArcContains(arcA,cc2.x,cc2.y,q);});
+    return hits2[0]||null;
+  }
+  if(ca&&cb){
+    var r1=C[id1],r2=C[id2];if(!r1||!r2)return null;
+    var pts=cpCircleCircle(r1,r2);
+    var aa=cpArcOf(id1),ab=cpArcOf(id2);
+    if(aa)pts=pts.filter(function(q){return cpArcContains(aa,r1.x,r1.y,q);});
+    if(ab)pts=pts.filter(function(q){return cpArcContains(ab,r2.x,r2.y,q);});
+    return pts[0]||null;
+  }
+  return null;
+}
+
+/* 命中 */
+function cpHitPoint(wp){
+  var best=null,bd=14/CP.view.unit;
+  CP.pts.forEach(function(p){var d=cpDist(wp,p);if(d<bd){bd=d;best=p;}});
+  return best;
+}
+function cpDistToSeg(wp,o){
+  var dx=o.x2-o.x1,dy=o.y2-o.y1,l2=dx*dx+dy*dy||1;
+  var t=((wp.x-o.x1)*dx+(wp.y-o.y1)*dy)/l2;t=Math.max(0,Math.min(1,t));
+  return Math.hypot(wp.x-(o.x1+dx*t),wp.y-(o.y1+dy*t));
+}
+function cpHitLine(wp,L){
+  var best=null,bd=11/CP.view.unit;
+  CP.lines.forEach(function(ln){
+    var o=L[ln.id];if(!o)return;
+    var d;
+    if(ln.kind==='seg')d=cpDistToSeg(wp,o);
+    else if(ln.kind==='bisect'){
+      var dx=o.x2-o.x1,dy=o.y2-o.y1,l=Math.hypot(dx,dy)||1;
+      var t=((wp.x-o.x1)*dx+(wp.y-o.y1)*dy)/(l*l);
+      if(t<0)d=cpDist(wp,{x:o.x1,y:o.y1});else d=cpDistToSeg(wp,o);
+    }else d=cpDistToSeg(wp,o);
+    if(d<bd){bd=d;best=ln;}
+  });
+  return best;
+}
+function cpHitCircle(wp,C){
+  var best=null,bd=11/CP.view.unit;
+  CP.circles.forEach(function(c){
+    var o=C[c.id];if(!o)return;
+    var d=Math.abs(cpDist(wp,o)-o.r);
+    if(d<bd){bd=d;best=c;}
+  });
+  return best;
+}
+function cpHitArc(wp,C){
+  var best=null,bd=11/CP.view.unit;
+  CP.arcs.forEach(function(a){
+    var o=C[a.id];if(!o)return;
+    var d=Math.abs(cpDist(wp,o)-o.r);
+    if(d<bd&&cpArcContains(a,o.x,o.y,wp,0.12)){bd=d;best=a;}
+  });
+  return best;
+}
+/* 交点工具：收集点击处所有邻近图形（两条弧/两个圆在交点处等距，不能只取最近一个） */
+function cpNearLines(wp,L){
+  var out=[],bd=11/CP.view.unit;
+  CP.lines.forEach(function(ln){
+    var o=L[ln.id];if(!o)return;
+    var d;
+    if(ln.kind==='seg')d=cpDistToSeg(wp,o);
+    else if(ln.kind==='bisect'){
+      var dx=o.x2-o.x1,dy=o.y2-o.y1,l=Math.hypot(dx,dy)||1;
+      var t=((wp.x-o.x1)*dx+(wp.y-o.y1)*dy)/(l*l);
+      if(t<0)d=cpDist(wp,{x:o.x1,y:o.y1});else d=cpDistToSeg(wp,o);
+    }else d=cpDistToSeg(wp,o);
+    if(d<bd)out.push({k:'line',id:ln.id});
+  });
+  return out;
+}
+function cpNearCircles(wp,C){
+  var out=[],bd=11/CP.view.unit;
+  CP.circles.forEach(function(c){
+    var o=C[c.id];if(!o)return;
+    if(Math.abs(cpDist(wp,o)-o.r)<bd)out.push({k:'circle',id:c.id});
+  });
+  return out;
+}
+function cpNearArcs(wp,C){
+  var out=[],bd=11/CP.view.unit;
+  CP.arcs.forEach(function(a){
+    var o=C[a.id];if(!o)return;
+    if(Math.abs(cpDist(wp,o)-o.r)<bd&&cpArcContains(a,o.x,o.y,wp,0.12))out.push({k:'arc',id:a.id});
+  });
+  return out;
+}
+
+function cpDraw(){
+  cpResize();
+  if(!CP.W)return;
+  var ctx=cpCtx;
+  ctx.setTransform(CP.DPR,0,0,CP.DPR,0,0);
+  ctx.clearRect(0,0,CP.W,CP.H);
+  ctx.fillStyle='#fbfcff';ctx.fillRect(0,0,CP.W,CP.H);
+  /* 网格 */
+  var u=CP.view.unit;
+  ctx.lineWidth=1;ctx.strokeStyle='#eef1f7';
+  var ox=CP.W/2-CP.view.cx*u, oy=CP.H/2+CP.view.cy*u;
+  for(var x=ox%u;x<CP.W;x+=u){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,CP.H);ctx.stroke();}
+  for(var y=oy%u;y<CP.H;y+=u){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(CP.W,y);ctx.stroke();}
+  ctx.strokeStyle='#d7deec';ctx.lineWidth=1.4;
+  ctx.beginPath();ctx.moveTo(0,oy);ctx.lineTo(CP.W,oy);ctx.moveTo(ox,0);ctx.lineTo(ox,CP.H);ctx.stroke();
+
+  var G=cpGeom();
+  /* 构造辅助弧 */
+  ctx.save();
+  ctx.setLineDash([5,5]);ctx.strokeStyle='#b3bdd2';ctx.lineWidth=1.2;
+  CP.lines.forEach(function(ln){
+    var o=G.L[ln.id];if(!o)return;
+    if(ln.kind==='bisect'&&o.v){
+      var a=G.P[ln.a],b=G.P[ln.b];
+      var a1=Math.atan2(a.y-o.v.y,a.x-o.v.x),a2=Math.atan2(b.y-o.v.y,b.x-o.v.x);
+      var diff=a2-a1;
+      while(diff>Math.PI)diff-=Math.PI*2;while(diff<-Math.PI)diff+=Math.PI*2;
+      var rr=o.r||1;
+      ctx.beginPath();
+      for(var k=0;k<=24;k++){
+        var ang=a1+diff*k/24;
+        var sx=w2s(o.v.x+Math.cos(ang)*rr,o.v.y+Math.sin(ang)*rr);
+        if(k===0)ctx.moveTo(sx.x,sx.y);else ctx.lineTo(sx.x,sx.y);
+      }
+      ctx.stroke();
+    }else if(ln.kind==='midperp'&&o.m){
+      var ra=(o.r||1)*u;
+      var ca=w2s(G.P[ln.a].x,G.P[ln.a].y),cb=w2s(G.P[ln.b].x,G.P[ln.b].y);
+      ctx.beginPath();ctx.arc(ca.x,ca.y,ra,0,Math.PI*2);ctx.stroke();
+      ctx.beginPath();ctx.arc(cb.x,cb.y,ra,0,Math.PI*2);ctx.stroke();
+    }
+  });
+  ctx.restore();
+
+  /* 线 */
+  CP.lines.forEach(function(ln){
+    var o=G.L[ln.id];if(!o)return;
+    var isCons=['bisect','midperp','perp','para'].indexOf(ln.kind)>=0;
+    ctx.strokeStyle=CP.sel&&CP.sel.kind==='line'&&CP.sel.id===ln.id?'#2f6bdb':(isCons?'#7c8aa8':'#33415c');
+    ctx.lineWidth=isCons?1.6:2;
+    if(isCons)ctx.setLineDash([7,5]);else ctx.setLineDash([]);
+    var p1=w2s(o.x1,o.y1),p2=w2s(o.x2,o.y2);
+    ctx.beginPath();ctx.moveTo(p1.x,p1.y);ctx.lineTo(p2.x,p2.y);ctx.stroke();
+    ctx.setLineDash([]);
+    if(ln.kind==='perp'&&o.foot){
+      var f=w2s(o.foot.x,o.foot.y),aS=w2s(G.P[ln.a].x,G.P[ln.a].y);
+      var dx=aS.x-f.x,dy=aS.y-f.y,ll=Math.hypot(dx,dy)||1;dx/=ll;dy/=ll;
+      var nx=-dy,ny=dx,s=9;
+      ctx.strokeStyle='#7c8aa8';ctx.lineWidth=1.3;
+      ctx.beginPath();
+      ctx.moveTo(f.x+dx*s,f.y+dy*s);
+      ctx.lineTo(f.x+(dx+nx)*s,f.y+(dy+ny)*s);
+      ctx.lineTo(f.x+nx*s,f.y+ny*s);ctx.stroke();
+    }
+    if(ln.kind==='para'){
+      /* 平行关系双箭头（画在线段中点附近） */
+      var mx=(p1.x+p2.x)/2,my=(p1.y+p2.y)/2;
+      var ang=Math.atan2(p2.y-p1.y,p2.x-p1.x),cs=Math.cos(ang),sn=Math.sin(ang);
+      ctx.strokeStyle='#7c8aa8';ctx.lineWidth=1.3;
+      [-8,8].forEach(function(off){
+        var cx=mx+cs*off,cy=my+sn*off,nx2=-sn,ny2=cs,ss=4.5;
+        ctx.beginPath();
+        ctx.moveTo(cx-cs*ss+nx2*ss*0.7,cy-sn*ss+ny2*ss*0.7);
+        ctx.lineTo(cx,cy);
+        ctx.lineTo(cx-cs*ss-nx2*ss*0.7,cy-sn*ss-ny2*ss*0.7);
+        ctx.stroke();
+      });
+    }
+  });
+  /* 圆 */
+  CP.circles.forEach(function(c){
+    var o=G.C[c.id];if(!o)return;
+    var cc=w2s(o.x,o.y);
+    ctx.strokeStyle=CP.sel&&CP.sel.kind==='circle'&&CP.sel.id===c.id?'#2f6bdb':'#d9534f';
+    ctx.lineWidth=2;ctx.beginPath();ctx.arc(cc.x,cc.y,o.r*u,0,Math.PI*2);ctx.stroke();
+  });
+  /* 铅笔自由笔迹 */
+  ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#33415c';ctx.lineWidth=2.4;
+  function cpStrokePath(st){
+    if(!st||st.pts.length<2)return;
+    ctx.beginPath();
+    st.pts.forEach(function(q,k){var s=w2s(q.x,q.y);if(k===0)ctx.moveTo(s.x,s.y);else ctx.lineTo(s.x,s.y);});
+    ctx.stroke();
+  }
+  CP.strokes.forEach(cpStrokePath);
+  cpStrokePath(CP.stroke);
+  /* 半径引导圆（径向拖定半径后，再拖扫弧） */
+  ctx.save();ctx.setLineDash([4,5]);ctx.strokeStyle='#c3ccdd';ctx.lineWidth=1.2;
+  Object.keys(CP.guide).forEach(function(cid){
+    var p=G.P[cid],r=CP.guide[cid];if(!p||!(r>0))return;
+    var cc=w2s(p.x,p.y);ctx.beginPath();ctx.arc(cc.x,cc.y,r*u,0,Math.PI*2);ctx.stroke();
+  });
+  ctx.restore();
+  /* 已锁定的单位长度参照虚线（拖选松手后保留） */
+  if(!CP.measure&&CP.unitLine&&CP.radiusMode==='unit'){
+    var ul=cpUnitLineGeom();
+    if(ul){
+      var us=w2s(ul.sx,ul.sy),ue=w2s(ul.ex,ul.ey);
+      var ud=Math.hypot(ul.ex-ul.sx,ul.ey-ul.sy);
+      ctx.save();
+      ctx.setLineDash([6,4]);ctx.strokeStyle='#2f6bdb';ctx.lineWidth=1.8;
+      ctx.beginPath();ctx.moveTo(us.x,us.y);ctx.lineTo(ue.x,ue.y);ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle='#2f6bdb';ctx.lineWidth=1.6;
+      ctx.beginPath();ctx.arc(us.x,us.y,4.5,0,Math.PI*2);ctx.stroke();
+      ctx.beginPath();ctx.arc(ue.x,ue.y,4.5,0,Math.PI*2);ctx.stroke();
+      var utxt='单位长度 '+ud.toFixed(2);
+      ctx.font='600 11px system-ui,sans-serif';
+      var uw=ctx.measureText(utxt).width,umx=(us.x+ue.x)/2,umy=(us.y+ue.y)/2;
+      ctx.lineWidth=3.2;ctx.strokeStyle='rgba(255,255,255,.92)';
+      ctx.strokeText(utxt,umx-uw/2,umy-8);
+      ctx.fillStyle='#2f6bdb';ctx.fillText(utxt,umx-uw/2,umy-8);
+      ctx.restore();
+    }
+  }
+  /* 设单位长度时的拖拽测量线 */
+  if(CP.measure){
+    var m=CP.measure,ms=w2s(m.sx,m.sy),me=w2s(m.ex,m.ey);
+    ctx.save();
+    ctx.setLineDash([5,4]);ctx.strokeStyle='#2f6bdb';ctx.lineWidth=1.8;
+    ctx.beginPath();ctx.moveTo(ms.x,ms.y);ctx.lineTo(me.x,me.y);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();ctx.arc(me.x,me.y,5,0,Math.PI*2);ctx.strokeStyle='#2f6bdb';ctx.lineWidth=1.8;ctx.stroke();
+    var md=Math.hypot(m.ex-m.sx,m.ey-m.sy);
+    ctx.fillStyle='#2f6bdb';ctx.font='600 11px system-ui,sans-serif';
+    ctx.fillText(md.toFixed(2),(ms.x+me.x)/2+7,(ms.y+me.y)/2-7);
+    ctx.restore();
+  }
+  function cpStrokeArc(cx,cy,r,a0,sweep){
+    if(!(r>1e-6)||Math.abs(sweep)<1e-4)return;
+    var steps=Math.max(10,Math.ceil(Math.abs(sweep)/0.08));
+    ctx.beginPath();
+    for(var i=0;i<=steps;i++){
+      var t=a0+sweep*i/steps;
+      var s=w2s(cx+Math.cos(t)*r,cy+Math.sin(t)*r);
+      if(i===0)ctx.moveTo(s.x,s.y);else ctx.lineTo(s.x,s.y);
+    }
+    ctx.stroke();
+  }
+  /* 弧 */
+  CP.arcs.forEach(function(a){
+    var o=G.C[a.id];if(!o)return;
+    ctx.strokeStyle=CP.sel&&CP.sel.kind==='arc'&&CP.sel.id===a.id?'#2f6bdb':'#d9534f';
+    ctx.lineWidth=2;ctx.setLineDash([]);
+    cpStrokeArc(o.x,o.y,o.r,a.a0,a.sweep);
+  });
+  if(CP.arcDrag){
+    var ad=CP.arcDrag;
+    if(ad.r>0&&(ad.fixed||ad.mode==='radius')){
+      var ac=w2s(ad.cx,ad.cy);
+      ctx.save();ctx.setLineDash([4,5]);ctx.lineWidth=1.3;
+      ctx.strokeStyle=ad.fixed?'rgba(217,83,79,.45)':'#9aa7c2';
+      ctx.beginPath();ctx.arc(ac.x,ac.y,ad.r*u,0,Math.PI*2);ctx.stroke();ctx.restore();
+    }
+    ctx.save();ctx.setLineDash([6,4]);ctx.strokeStyle='#d9534f';ctx.lineWidth=2;
+    cpStrokeArc(ad.cx,ad.cy,ad.r,ad.a0,ad.sweep);ctx.restore();
+    if(ad.a0!==null&&ad.r>0){
+      var st0=w2s(ad.cx+Math.cos(ad.a0)*ad.r,ad.cy+Math.sin(ad.a0)*ad.r);
+      ctx.beginPath();ctx.arc(st0.x,st0.y,3.6,0,Math.PI*2);
+      ctx.fillStyle='#d9534f';ctx.fill();
+      ctx.lineWidth=1.6;ctx.strokeStyle='#fff';ctx.stroke();
+    }
+  }
+  /* 点 */
+  CP.pts.forEach(function(p){
+    var s=w2s(p.x,p.y);
+    var isSel=CP.sel&&CP.sel.kind==='point'&&CP.sel.id===p.id;
+    ctx.beginPath();ctx.arc(s.x,s.y,isSel?6:4.6,0,Math.PI*2);
+    ctx.fillStyle=p.on?'#fff':'#2f6bdb';ctx.fill();
+    ctx.lineWidth=2;ctx.strokeStyle='#2f6bdb';ctx.stroke();
+    ctx.fillStyle='#23304a';ctx.font='600 12px system-ui,sans-serif';
+    ctx.fillText(p.name,s.x+7,s.y-7);
+  });
+  /* 橡皮拖动：纯色浅灰擦痕覆盖，被扫到的物体先高亮，松手才删除 */
+  if(CP.eraseStroke&&CP.eraseStroke.length){
+    var rem=CP.eraseRem;
+    if(rem){
+      ctx.save();
+      ctx.lineCap='round';ctx.lineJoin='round';
+      ctx.strokeStyle='rgba(100,110,128,.55)';ctx.lineWidth=5;
+      rem.lines.forEach(function(id){var o=G.L[id];if(!o)return;var a=w2s(o.x1,o.y1),b=w2s(o.x2,o.y2);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();});
+      rem.circles.forEach(function(id){var o=G.C[id];if(!o)return;var c=w2s(o.x,o.y);ctx.beginPath();ctx.arc(c.x,c.y,o.r*u,0,Math.PI*2);ctx.stroke();});
+      rem.arcs.forEach(function(id){var o=G.C[id];if(!o)return;ctx.beginPath();cpStrokeArc(o.x,o.y,o.r,o.a0,o.sweep);ctx.stroke();});
+      rem.points.forEach(function(id){var p=G.P[id];if(!p)return;var s=w2s(p.x,p.y);ctx.beginPath();ctx.arc(s.x,s.y,8,0,Math.PI*2);ctx.stroke();});
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.strokeStyle='rgba(205,211,222,.4)';ctx.lineWidth=CP_ERASE_PX*2;
+    ctx.beginPath();
+    CP.eraseStroke.forEach(function(q,k){var s=w2s(q.x,q.y);if(k===0)ctx.moveTo(s.x,s.y);else ctx.lineTo(s.x,s.y);});
+    ctx.stroke();
+    ctx.restore();
+  }
+  /* 待画预览 */
+  if(CP.pending.length&&CP.tool!=='select'){
+    var wp=CP.hover;
+    if(wp){
+      var last=CP.pending[CP.pending.length-1];
+      var lp=G.P[last];
+      if(lp){
+        var aS=w2s(lp.x,lp.y),bS=w2s(wp.x,wp.y);
+        ctx.setLineDash([5,5]);ctx.strokeStyle='#9aa7c2';ctx.lineWidth=1.5;
+        ctx.beginPath();ctx.moveTo(aS.x,aS.y);ctx.lineTo(bS.x,bS.y);ctx.stroke();ctx.setLineDash([]);
+      }
+    }
+  }
+}
+
+/* 交互 */
+function cpEventPos(e){var r=cpCv.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
+function cpSetHint(){
+  var t=CP.tool,msg=CP_HINT[t]||'';
+  if(t==='circle'){
+    if(CP.radiusMode==='unit'){
+      msg=(CP.unitR>0)
+        ? '按住圆心拖动扫出弧，半径固定为 '+CP.unitR.toFixed(2)+'；转满一圈即为圆'
+        : '先拖动一段距离设定单位长度，靠近点时自动吸附';
+    }
+  }
+  if(CP.pending.length){
+    var need={line:2,seg:2,circle:2,bisect:3,midperp:2,perp:2,para:2}[t];
+    if(need)msg='已选 '+CP.pending.length+' 个点，再点 '+(need-CP.pending.length)+' 个';
+  }
+  cpHint.textContent=msg;
+}
+function cpAddPoint(wp,snap){
+  var p=snap||cpHitPoint(wp);
+  if(p)return p;
+  cpEnsureUndo();
+  var id='p'+Date.now().toString(36)+Math.floor(Math.random()*1e3).toString(36);
+  p={id:id,name:cpLetter(),x:wp.x,y:wp.y,free:true,on:null};
+  CP.pts.push(p);return p;
+}
+function cpFinishLine(kind){
+  var a=CP.pending[0],b=CP.pending[1];
+  if(a===b){CP.pending=[];cpNewIds.clear();cpSetHint();return;}
+  cpEnsureUndo();
+  CP.lines.push({id:'l'+Date.now().toString(36),a:a,b:b,kind:kind});
+  CP.pending=[];cpNewIds.clear();cpSetHint();cpDraw();
+}
+function cpFinishCircle(){
+  var c=CP.pending[0],r=CP.pending[1];
+  if(c===r){CP.pending=[];cpSetHint();return;}
+  cpEnsureUndo();
+  CP.circles.push({id:'c'+Date.now().toString(36),c:c,r:r});
+  CP.pending=[];cpSetHint();cpDraw();
+}
+function cpFinishBisect(){
+  var a=CP.pending[0],v=CP.pending[1],b=CP.pending[2];
+  if(a===v||b===v){toast('顶点要和两条边上的点区分开，不能重合');CP.pending=[];cpSetHint();return;}
+  if(a===b){toast('两条边的端点重合，无法作角平分线');CP.pending=[];cpSetHint();return;}
+  cpEnsureUndo();
+  CP.lines.push({id:'l'+Date.now().toString(36),a:a,v:v,b:b,kind:'bisect'});
+  CP.pending=[];cpSetHint();cpDraw();
+}
+function cpFinishMid(){
+  var a=CP.pending[0],b=CP.pending[1];
+  if(a===b){toast('两个端点不能重合');CP.pending=[];cpSetHint();return;}
+  cpEnsureUndo();
+  CP.lines.push({id:'l'+Date.now().toString(36),a:a,b:b,kind:'midperp'});
+  CP.pending=[];cpSetHint();cpDraw();
+}
+function cpFinishPerpPara(kind,lineId){
+  var p=CP.pending[0];
+  var ln=CP.lines.filter(function(x){return x.id===lineId;})[0];
+  if(!ln||ln.a===ln.b){CP.pending=[];cpSetHint();return;}
+  cpEnsureUndo();
+  CP.lines.push({id:'l'+Date.now().toString(36),p:p,a:ln.a,b:ln.b,kind:kind});
+  CP.pending=[];cpSetHint();cpDraw();
+}
+function cpTryIntersect(wp){
+  var G=cpGeom();
+  var near=[]
+    .concat(cpNearLines(wp,G.L))
+    .concat(cpNearCircles(wp,G.C))
+    .concat(cpNearArcs(wp,G.C));
+  if(near.length<2){toast('请点在两条线、圆或弧的交点附近');return;}
+  var best=null,bd=1e9;
+  for(var i=0;i<near.length;i++)for(var j=i+1;j<near.length;j++){
+    var a=near[i],b=near[j];
+    var pt=cpIntersectObjs(a.id,b.id,G.L,G.C);
+    if(pt){var d=cpDist(pt,wp);if(d<bd){bd=d;best={pt:pt,a:a.id,b:b.id};}}
+  }
+  if(!best){toast('这两个图形没有交点');return;}
+  cpEnsureUndo();
+  var id='p'+Date.now().toString(36);
+  CP.pts.push({id:id,name:cpLetter(),x:best.pt.x,y:best.pt.y,free:false,on:{k:'isx',a:best.a,b:best.b}});
+  cpDraw();
+}
+/* 线上点：在线段/弧/圆上放置一个约束点 */
+function cpSetPointOnParam(p,wp,G){
+  if(!p.on)return;
+  if(p.on.k==='seg'||p.on.k==='line'){
+    var o=G.L[p.on.id];if(!o)return;
+    var t=cpSegParam(o,wp);
+    if(p.on.k==='seg')t=Math.max(0,Math.min(1,t));
+    p.on.t=t;
+    p.x=o.x1+(o.x2-o.x1)*t;p.y=o.y1+(o.y2-o.y1)*t;
+  }else if(p.on.k==='arc'||p.on.k==='circle'){
+    var c=G.C[p.on.id];if(!c)return;
+    p.on.th=Math.atan2(wp.y-c.y,wp.x-c.x);
+    p.x=c.x+c.r*Math.cos(p.on.th);p.y=c.y+c.r*Math.sin(p.on.th);
+  }
+}
+function cpTryPointOn(wp){
+  var G=cpGeom();
+  if(cpHitPoint(wp))return;
+  var tol=12/CP.view.unit,best=null,bd=tol;
+  CP.lines.forEach(function(ln){
+    if(ln.kind!=='seg'&&ln.kind!=='line')return;
+    var o=G.L[ln.id];if(!o)return;
+    var d=cpDistToSeg(wp,o);
+    if(d<bd){bd=d;best={k:ln.kind==='line'?'line':'seg',id:ln.id};}
+  });
+  CP.arcs.forEach(function(a){
+    var o=G.C[a.id];if(!o)return;
+    var d=Math.abs(cpDist(wp,o)-o.r);
+    if(d<bd&&cpArcContains(a,o.x,o.y,wp,0.12)){bd=d;best={k:'arc',id:a.id};}
+  });
+  CP.circles.forEach(function(c){
+    var o=G.C[c.id];if(!o)return;
+    var d=Math.abs(cpDist(wp,o)-o.r);
+    if(d<bd){bd=d;best={k:'circle',id:c.id};}
+  });
+  if(!best){toast('请点在线段、弧或圆上');return;}
+  cpEnsureUndo();
+  var id='p'+Date.now().toString(36)+Math.floor(Math.random()*1e3).toString(36);
+  var p={id:id,name:cpLetter(),x:wp.x,y:wp.y,free:false,on:{k:best.k,id:best.id}};
+  if(best.k==='seg'||best.k==='line')p.on.t=0;
+  else p.on.th=0;
+  cpSetPointOnParam(p,wp,G);
+  CP.pts.push(p);
+  cpDraw();
+}
+/* 父图形被删后，清理失去依托的线上点/交点 */
+function cpCleanOrphans(){
+  var L={},C={},A={};
+  CP.lines.forEach(function(l){L[l.id]=1;});
+  CP.circles.forEach(function(c){C[c.id]=1;});
+  CP.arcs.forEach(function(a){A[a.id]=1;});
+  CP.pts=CP.pts.filter(function(p){
+    if(!p.on)return true;
+    if(p.on.k==='isx')return (L[p.on.a]||C[p.on.a]||A[p.on.a])&&(L[p.on.b]||C[p.on.b]||A[p.on.b]);
+    if(p.on.k==='seg'||p.on.k==='line')return !!L[p.on.id];
+    if(p.on.k==='arc')return !!A[p.on.id];
+    if(p.on.k==='circle')return !!C[p.on.id];
+    return true;
+  });
+}
+function cpDeleteSel(){
+  if(!CP.sel){toast('先点选一个图形或点');return;}
+  cpPushUndo();
+  var k=CP.sel.kind,id=CP.sel.id;
+  if(k==='point'){
+    CP.lines=CP.lines.filter(function(l){return l.a!==id&&l.b!==id&&l.v!==id&&l.p!==id;});
+    CP.circles=CP.circles.filter(function(c){return c.c!==id&&c.r!==id;});
+    CP.arcs=CP.arcs.filter(function(a){return a.c!==id;});
+    delete CP.guide[id];
+    delete CP.radii[id];
+    CP.pts=CP.pts.filter(function(p){return p.id!==id;});
+    /* 移除依赖被删图形的交点 */
+    var aliveL={},aliveC={},aliveA={};
+    CP.lines.forEach(function(l){aliveL[l.id]=1;});
+    CP.circles.forEach(function(c){aliveC[c.id]=1;});
+    CP.arcs.forEach(function(a){aliveA[a.id]=1;});
+    CP.pts=CP.pts.filter(function(p){if(!p.on)return true;return (aliveL[p.on.a]||aliveC[p.on.a]||aliveA[p.on.a])&&(aliveL[p.on.b]||aliveC[p.on.b]||aliveA[p.on.b]);});
+  }else if(k==='line'){
+    CP.lines=CP.lines.filter(function(l){return l.id!==id;});
+    CP.pts=CP.pts.filter(function(p){if(!p.on)return true;return p.on.a!==id&&p.on.b!==id;});
+  }else if(k==='circle'){
+    CP.circles=CP.circles.filter(function(c){return c.id!==id;});
+    CP.pts=CP.pts.filter(function(p){if(!p.on)return true;return p.on.a!==id&&p.on.b!==id;});
+  }else if(k==='arc'){
+    CP.arcs=CP.arcs.filter(function(a){return a.id!==id;});
+    CP.pts=CP.pts.filter(function(p){if(!p.on)return true;return p.on.a!==id&&p.on.b!==id;});
+  }
+  cpCleanOrphans();
+  CP.sel=null;cpDraw();cpScheduleSave();
+}
+function cpSegDist(wp,a,b){
+  var vx=b.x-a.x,vy=b.y-a.y,wx=wp.x-a.x,wy=wp.y-a.y;
+  var L2=vx*vx+vy*vy,t=L2>1e-12?Math.max(0,Math.min(1,(wx*vx+wy*vy)/L2)):0;
+  var px=a.x+vx*t,py=a.y+vy*t;
+  return Math.hypot(wp.x-px,wp.y-py);
+}
+function cpHitStroke(wp){
+  var tol=11/CP.view.unit;
+  for(var i=CP.strokes.length-1;i>=0;i--){
+    var st=CP.strokes[i];
+    for(var j=0;j<st.pts.length-1;j++){
+      if(cpSegDist(wp,st.pts[j],st.pts[j+1])<=tol) return i;
+    }
+  }
+  return -1;
+}
+function cpEraseAt(wp){
+  var G=cpGeom();
+  var p=cpHitPoint(wp);
+  if(p){CP.sel={kind:'point',id:p.id};cpDeleteSel();return;}
+  var ln=cpHitLine(wp,G.L);
+  if(ln){CP.sel={kind:'line',id:ln.id};cpDeleteSel();return;}
+  var ci=cpHitCircle(wp,G.C);
+  if(ci){CP.sel={kind:'circle',id:ci.id};cpDeleteSel();return;}
+  var ai=cpHitArc(wp,G.C);
+  if(ai){CP.sel={kind:'arc',id:ai.id};cpDeleteSel();return;}
+  var si=cpHitStroke(wp);
+  if(si>=0){
+    cpPushUndo();
+    CP.strokes.splice(si,1);
+    CP.sel=null;cpDraw();cpScheduleSave();
+  }
+}
+/* 橡皮按住拖动：浅灰擦痕经过的点/线/圆/弧/笔迹连续清除 */
+var CP_ERASE_PX=15;
+function cpEraseCollect(wp,G,rem){
+  var tol=CP_ERASE_PX/CP.view.unit;
+  CP.pts.forEach(function(p){if(cpDist(wp,p)<tol)rem.points.add(p.id);});
+  CP.lines.forEach(function(ln){var o=G.L[ln.id];if(o&&cpDistToSeg(wp,o)<tol)rem.lines.add(ln.id);});
+  CP.circles.forEach(function(c){var o=G.C[c.id];if(o&&Math.abs(cpDist(wp,o)-o.r)<tol)rem.circles.add(c.id);});
+  CP.arcs.forEach(function(a){var o=G.C[a.id];if(o&&Math.abs(cpDist(wp,o)-o.r)<tol&&cpArcContains(a,o.x,o.y,wp,0.15))rem.arcs.add(a.id);});
+  CP.strokes.forEach(function(st){
+    for(var j=0;j<st.pts.length-1;j++){
+      if(cpSegDist(wp,st.pts[j],st.pts[j+1])<tol){rem.strokes.add(st);break;}
+    }
+  });
+}
+function cpEraseApply(rem){
+  if(!rem.points.size&&!rem.lines.size&&!rem.circles.size&&!rem.arcs.size&&!rem.strokes.size)return;
+  cpEnsureUndo();
+  CP.lines=CP.lines.filter(function(l){
+    return !rem.lines.has(l.id)&&!rem.points.has(l.a)&&!rem.points.has(l.b)&&!rem.points.has(l.v)&&!rem.points.has(l.p);
+  });
+  CP.circles=CP.circles.filter(function(c){return !rem.circles.has(c.id)&&!rem.points.has(c.c)&&!rem.points.has(c.r);});
+  CP.arcs=CP.arcs.filter(function(a){return !rem.arcs.has(a.id)&&!rem.points.has(a.c);});
+  CP.pts=CP.pts.filter(function(p){return !rem.points.has(p.id);});
+  CP.strokes=CP.strokes.filter(function(st){return !rem.strokes.has(st);});
+  rem.points.forEach(function(id){delete CP.guide[id];delete CP.radii[id];});
+  cpCleanOrphans();
+  CP.sel=null;
+  cpDraw();cpScheduleSave();
+}
+function cpEraseStart(wp){
+  CP.eraseStroke=[wp];
+  CP.eraseRem={points:new Set(),lines:new Set(),circles:new Set(),arcs:new Set(),strokes:new Set()};
+  cpEraseCollect(wp,cpGeom(),CP.eraseRem);
+  cpDraw();
+}
+function cpEraseMove(wp){
+  var st=CP.eraseStroke;if(!st)return;
+  var last=st[st.length-1],d=cpDist(last,wp);
+  if(d<0.02)return;
+  var steps=Math.max(1,Math.ceil(d/(CP_ERASE_PX/CP.view.unit*0.6))),G=cpGeom();
+  for(var i=1;i<=steps;i++){
+    var t=i/steps;
+    cpEraseCollect({x:last.x+(wp.x-last.x)*t,y:last.y+(wp.y-last.y)*t},G,CP.eraseRem);
+  }
+  st.push(wp);
+  cpDraw();
+}
+/* 松开左键：真正删除被覆盖的图形 */
+function cpEraseEnd(){
+  var rem=CP.eraseRem;
+  CP.eraseStroke=null;CP.eraseRem=null;
+  if(rem)cpEraseApply(rem);else cpDraw();
+}
+/* 拖动中途右键：取消本次擦除，不删任何东西 */
+function cpEraseCancel(){
+  if(!CP.eraseStroke)return;
+  CP.eraseStroke=null;CP.eraseRem=null;
+  cpDraw();
+}
+/* 圆规拖动中途右键：取消本次定半径/画弧，不产生弧或半径锁定；新建的临时圆心一并移除 */
+function cpArcCancel(){
+  var ad=CP.arcDrag;
+  if(!ad)return;
+  CP.arcDrag=null;
+  if(ad.tempCid)cpRemoveTempPoint(ad.tempCid);
+  cpDraw();
+}
+/* 删除一次作图过程中临时新建、尚未形成图形的点（已吸附的旧点不会删） */
+function cpRemoveTempPoint(id){
+  if(!id||!cpPoint(id))return;
+  cpPushUndo();
+  CP.pts=CP.pts.filter(function(p){return p.id!==id;});
+  delete CP.guide[id];delete CP.radii[id];
+  cpCleanOrphans();
+  cpScheduleSave();
+}
+/* 尺子等多点作图：右键取消时，移除本次新放的端点，保留已吸附的旧点 */
+var cpNewIds=new Set();
+function cpCancelPending(){
+  if(!CP.pending.length)return;
+  var ids=CP.pending.filter(function(id){return cpNewIds.has(id);});
+  if(ids.length){
+    cpPushUndo();
+    CP.pts=CP.pts.filter(function(p){return ids.indexOf(p.id)<0;});
+    ids.forEach(function(id){delete CP.guide[id];delete CP.radii[id];});
+    cpCleanOrphans();
+  }
+  CP.pending=[];cpNewIds.clear();
+  cpSetHint();cpDraw();cpScheduleSave();
+}
+
+var cpDown=null;
+/* 设单位长度：按住起点拖到目标（靠近点自动吸附终点），松手锁定距离 */
+function cpStartMeasure(wp){
+  var p=cpHitPoint(wp);
+  CP.measure={sx:p?p.x:wp.x,sy:p?p.y:wp.y,si:p?p.id:null,ex:wp.x,ey:wp.y,ei:null};
+  cpDraw();
+}
+function cpMoveMeasure(wp){
+  var m=CP.measure;if(!m)return;
+  var ep=cpHitPoint(wp);
+  if(ep){m.ex=ep.x;m.ey=ep.y;m.ei=ep.id;}else{m.ex=wp.x;m.ey=wp.y;m.ei=null;}
+  cpDraw();
+}
+/* 已锁定的单位长度参照段；若端点吸附在点上，随点移动 */
+function cpUnitLineGeom(){
+  var L=CP.unitLine;if(!L)return null;
+  var sx=L.sx,sy=L.sy,ex=L.ex,ey=L.ey;
+  if(L.si){var a=cpPoint(L.si);if(a){sx=a.x;sy=a.y;}}
+  if(L.ei){var b=cpPoint(L.ei);if(b){ex=b.x;ey=b.y;}}
+  return {sx:sx,sy:sy,ex:ex,ey:ey};
+}
+function cpEndMeasure(){
+  var m=CP.measure;if(!m)return;
+  CP.measure=null;
+  var d=Math.hypot(m.ex-m.sx,m.ey-m.sy);
+  if(d>0.2){
+    CP.unitR=d;
+    CP.unitLine={sx:m.sx,sy:m.sy,ex:m.ex,ey:m.ey,si:m.si||null,ei:m.ei||null};
+    cpUpdateRadiusPanel();
+    cpSetHint();
+    toast('已设置为单位长度');
+    cpScheduleSave();
+  }
+  cpDraw();
+}
+/* 圆规拖弧：按下定圆心（已有圆点或半径环则复用），拖出半径并扫动；只径向拖则锁定半径 */
+function cpPickArcCenter(wp,fixed){
+  var hp=cpHitPoint(wp);
+  if(hp)return {p:hp,onRing:false};
+  /* 按在某条已锁定半径环（或固定长度环）上时，复用该圆心，而不是新建点 */
+  var tol=14/CP.view.unit,best=null,bd=tol;
+  CP.pts.forEach(function(p){
+    var r=fixed?CP.unitR:(CP.guide[p.id]||CP.radii[p.id]);
+    if(!(r>0))return;
+    var d=Math.abs(cpDist(wp,p)-r);
+    if(d<bd){bd=d;best=p;}
+  });
+  return best?{p:best,onRing:true}:null;
+}
+function cpStartArc(wp){
+  var fixed=CP.radiusMode==='unit'&&CP.unitR>0;
+  var picked=cpPickArcCenter(wp,fixed);
+  var cid,cx,cy,onRing=false;
+  if(picked){cid=picked.p.id;cx=picked.p.x;cy=picked.p.y;onRing=picked.onRing;}
+  else{var np=cpAddPoint(wp,null);cid=np.id;cx=np.x;cy=np.y;}
+  var near=Math.hypot(wp.x-cx,wp.y-cy);
+  var locked=fixed?CP.unitR:(CP.guide[cid]||0);
+  var ringTol=14/CP.view.unit;
+  var onRingNow=onRing||(locked>0&&Math.abs(near-locked)<ringTol);
+  var nearCenter=near<Math.max(0.4,16/CP.view.unit);
+  var sweepMode=fixed||(locked>0&&(nearCenter||onRingNow));
+  /* 按在圆周（或锁定半径）上时，起点就取按下的位置；按在圆心附近则等首次移动定角 */
+  var pressAng=near>1e-6?Math.atan2(wp.y-cy,wp.x-cx):null;
+  var initA0=(sweepMode&&onRingNow&&pressAng!==null)?pressAng:null;
+  if(sweepMode&&locked>0){CP.guide[cid]=locked;CP.radii[cid]=locked;}
+  CP.arcDrag={mode:sweepMode?'sweep':'radius',fixed:fixed,cId:cid,tempCid:picked?null:cid,cx:cx,cy:cy,r:sweepMode?locked:0,a0:initA0,sweep:0,prevA:initA0};
+  cpDraw();
+}
+function cpMoveArc(wp){
+  var ad=CP.arcDrag;if(!ad)return;
+  var dx=wp.x-ad.cx,dy=wp.y-ad.cy,dist=Math.hypot(dx,dy),ang=Math.atan2(dy,dx);
+  /* 第一步只拖出虚线半径圆，松手固定；画弧需在固定后沿环另拖 */
+  if(ad.mode==='radius'){ad.r=dist;cpDraw();return;}
+  ad.r=ad.fixed?CP.unitR:(CP.guide[ad.cId]||ad.r);
+  if(ad.a0===null){ad.a0=ang;ad.prevA=ang;cpDraw();return;}
+  var da=ang-ad.prevA;
+  while(da>Math.PI)da-=Math.PI*2;while(da<-Math.PI)da+=Math.PI*2;
+  ad.sweep+=da;ad.prevA=ang;
+  cpDraw();
+}
+function cpEndArc(){
+  var ad=CP.arcDrag;if(!ad)return;
+  CP.arcDrag=null;
+  var sw=Math.abs(ad.sweep);
+  if(sw>=0.06){
+    cpEnsureUndo();
+    CP.arcs.push({id:'a'+Date.now().toString(36)+Math.floor(Math.random()*1e3).toString(36),
+      c:ad.cId,r:ad.r,a0:ad.a0,sweep:ad.sweep,full:sw>=Math.PI*2-0.08});
+    /* 画完弧保留虚线半径环，供继续画弧；右键可隐藏 */
+    if(ad.r>0){CP.guide[ad.cId]=ad.r;CP.radii[ad.cId]=ad.r;}
+  }else if(ad.mode==='radius'&&ad.r>0.2){
+    CP.guide[ad.cId]=ad.r;CP.radii[ad.cId]=ad.r;
+  }else{
+    /* 单纯点击圆心：重新显示已记住的半径环（单位模式为单位长度） */
+    var r0=ad.fixed?CP.unitR:(CP.radii[ad.cId]||0);
+    if(r0>0)CP.guide[ad.cId]=r0;
+  }
+  cpDraw();cpScheduleSave();
+}
+var cpPtrs=new Map(),cpPinch=null;
+function cpPtrDist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+if(cpCv) cpCv.style.touchAction='none';
+var cpCtxSuppressUntil=0;
+cpCv.addEventListener('pointerdown',function(e){
+  if(e.pointerType==='mouse'&&e.button===2){
+    /* 拖动中按右键：取消当前橡皮擦除或圆规拖动 */
+    if(CP.eraseStroke){cpEraseCancel();cpCtxSuppressUntil=Date.now()+500;e.preventDefault();return;}
+    if(CP.arcDrag){cpArcCancel();cpCtxSuppressUntil=Date.now()+500;e.preventDefault();return;}
+    return;
+  }
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  try{cpCv.setPointerCapture(e.pointerId);}catch(err){}
+  var sp=cpEventPos(e),wp=s2w(sp.x,sp.y);
+  cpPtrs.set(e.pointerId,{x:sp.x,y:sp.y});
+  if(cpPtrs.size>=2){
+    var pa0=Array.from(cpPtrs.values());
+    var mx0=(pa0[0].x+pa0[1].x)/2,my0=(pa0[0].y+pa0[1].y)/2;
+    var w0=s2w(mx0,my0);
+    cpPinch={d0:Math.max(1,cpPtrDist(pa0[0],pa0[1])),u0:CP.view.unit,wx:w0.x,wy:w0.y};
+    CP.drag=null;CP.pan=null;cpDown=null;CP.arcDrag=null;CP.measure=null;cpUndoArmed=false;
+    return;
+  }
+  cpDown={x:sp.x,y:sp.y,moved:false};
+  cpUndoArmed=false;
+  if(CP.tool==='pan'){
+    /* 平移工具：按在点上也只拖动画板，不移动点、不放置点 */
+    CP.sel=null;
+    CP.pan={x:sp.x,y:sp.y,cx:CP.view.cx,cy:CP.view.cy};
+    cpDraw();return;
+  }
+  if(CP.tool==='pencil'){ CP.stroke={pts:[wp]}; return; }
+  if(CP.tool==='circle'){
+    if(CP.radiusMode==='unit'&&!(CP.unitR>0)){ cpStartMeasure(wp); return; }
+    cpStartArc(wp); return;
+  }
+  if(CP.tool==='pointon'){
+    var hp0=cpHitPoint(wp);
+    if(hp0&&hp0.on&&(hp0.on.k==='seg'||hp0.on.k==='arc'||hp0.on.k==='circle')){
+      CP.sel={kind:'point',id:hp0.id};CP.drag={id:hp0.id,along:true};cpDraw();return;
+    }
+  }
+  if(CP.tool==='eraser'){ cpEraseStart(wp); return; }
+  if(CP.tool==='select'){
+    var G=cpGeom();
+    var p=cpHitPoint(wp);
+    if(p){
+      CP.sel={kind:'point',id:p.id};cpDraw();
+      if(p.free){CP.drag={id:p.id};}
+      cpDown=null;return;
+    }
+    var ln=cpHitLine(wp,G.L),ci=cpHitCircle(wp,G.C);
+    if(ln){CP.sel={kind:'line',id:ln.id};cpDraw();return;}
+    if(ci){CP.sel={kind:'circle',id:ci.id};cpDraw();return;}
+    CP.sel=null;CP.pan={x:sp.x,y:sp.y,cx:CP.view.cx,cy:CP.view.cy};cpDraw();
+  }else{
+    /* 作图工具下，按在空白处拖动也能平移画面；点在点上时留给吸附/点击 */
+    if(!cpHitPoint(wp)) CP.pan={x:sp.x,y:sp.y,cx:CP.view.cx,cy:CP.view.cy};
+  }
+});
+cpCv.addEventListener('pointermove',function(e){
+  var sp=cpEventPos(e),wp=s2w(sp.x,sp.y);CP.hover=wp;
+  if(cpPtrs.has(e.pointerId)) cpPtrs.set(e.pointerId,{x:sp.x,y:sp.y});
+  if(cpPinch&&cpPtrs.size>=2){
+    var pa=Array.from(cpPtrs.values());
+    var d=Math.max(1,cpPtrDist(pa[0],pa[1]));
+    var mx=(pa[0].x+pa[1].x)/2,my=(pa[0].y+pa[1].y)/2;
+    var nu=Math.max(8,Math.min(400,cpPinch.u0*d/cpPinch.d0));
+    CP.view.unit=nu;
+    CP.view.cx=cpPinch.wx-(mx-CP.W/2)/nu;
+    CP.view.cy=cpPinch.wy+(my-CP.H/2)/nu;
+    cpDraw();return;
+  }
+  if(cpDown&&Math.hypot(sp.x-cpDown.x,sp.y-cpDown.y)>4)cpDown.moved=true;
+  if(CP.tool==='eraser'&&CP.eraseStroke){ cpEraseMove(wp); return; }
+  if(CP.measure){ cpMoveMeasure(wp); return; }
+  if(CP.arcDrag){ cpMoveArc(wp); return; }
+  if(CP.stroke){
+    var sl=CP.stroke.pts[CP.stroke.pts.length-1];
+    if(cpDist(wp,sl)>0.03){
+      if(!cpUndoArmed) cpEnsureUndo();
+      CP.stroke.pts.push(wp);cpDraw();
+    }
+    return;
+  }
+  if(CP.drag){
+    if(cpDown&&cpDown.moved) cpEnsureUndo();
+    var p=cpPoint(CP.drag.id);if(p){
+      if(p.on&&(p.on.k==='seg'||p.on.k==='arc'||p.on.k==='circle')){
+        cpSetPointOnParam(p,wp,cpGeom());
+      }else{p.x=wp.x;p.y=wp.y;}
+      cpDraw();
+    }
+  }else if(CP.pan){
+    CP.view.cx=CP.pan.cx-(sp.x-CP.pan.x)/CP.view.unit;
+    CP.view.cy=CP.pan.cy+(sp.y-CP.pan.y)/CP.view.unit;
+    cpDraw();
+  }else if(CP.tool!=='select'){cpDraw();}
+});
+cpCv.addEventListener('pointerup',function(e){
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  cpPtrs.delete(e.pointerId);
+  if(cpPinch){
+    CP.drag=null;CP.pan=null;cpDown=null;cpUndoArmed=false;
+    if(cpPtrs.size===0){ cpPinch=null; cpScheduleSave(); }
+    return;
+  }
+  var sp=cpEventPos(e),wp=s2w(sp.x,sp.y);
+  if(CP.tool==='circle'&&CP.measure){ cpEndMeasure(); return; }
+  if(CP.tool==='circle'&&CP.arcDrag){ cpEndArc(); return; }
+  if(CP.tool==='pencil'&&CP.stroke){
+    var st=CP.stroke;CP.stroke=null;
+    if(st.pts.length>=2){ CP.strokes.push(st); cpScheduleSave(); }
+    else { cpAddPoint(wp,null); }
+    cpDraw();return;
+  }
+  if(CP.tool==='eraser'&&CP.eraseStroke){ cpEraseEnd(); return; }
+  /* 只有真的移动超过阈值才算拖动；按下即建的平移对象不能拦截单击放点 */
+  var moved=(cpDown&&cpDown.moved)||!!CP.drag;
+  CP.drag=null;CP.pan=null;
+  if(moved){cpDown=null;cpUndoArmed=false;cpScheduleSave();return;}
+  cpDown=null;cpUndoArmed=false;
+  if(CP.tool==='select'||CP.tool==='pan')return;
+  var G=cpGeom();
+  if(CP.tool==='point'){
+    var pp=cpHitPoint(wp)||cpAddPoint(wp,null);
+    cpDraw();return;
+  }
+  if(CP.tool==='pointon'){cpTryPointOn(wp);return;}
+  if(CP.tool==='intersect'){cpTryIntersect(wp);return;}
+  if(CP.tool==='perp'||CP.tool==='para'){
+    if(CP.pending.length===0){
+      var p=cpHitPoint(wp);if(!p){toast('请先点一个点');return;}
+      CP.pending.push(p.id);cpSetHint();cpDraw();return;
+    }
+    var ln=cpHitLine(wp,G.L);
+    if(!ln){toast('请再点一条直线');return;}
+    cpFinishPerpPara(CP.tool,ln.id);return;
+  }
+  if(CP.tool==='line'||CP.tool==='seg'||CP.tool==='circle'||CP.tool==='bisect'||CP.tool==='midperp'){
+    var snap=cpHitPoint(wp);
+    if(!snap){
+      if(CP.tool==='circle'){toast('圆规的圆心和半径点都需要落在点上，可先放点');return;}
+      snap=cpAddPoint(wp,null);
+      cpNewIds.add(snap.id);
+    }
+    CP.pending.push(snap.id);
+    var need={line:2,seg:2,circle:2,bisect:3,midperp:2}[CP.tool];
+    if(CP.pending.length>=need){
+      if(CP.tool==='line')cpFinishLine('line');
+      else if(CP.tool==='seg')cpFinishLine('seg');
+      else if(CP.tool==='circle')cpFinishCircle();
+      else if(CP.tool==='bisect')cpFinishBisect();
+      else if(CP.tool==='midperp')cpFinishMid();
+    }else{cpSetHint();cpDraw();}
+  }
+});
+cpCv.addEventListener('pointercancel',function(e){
+  cpPtrs.delete(e.pointerId);
+  if(cpPtrs.size===0){ cpPinch=null;CP.drag=null;CP.pan=null;cpDown=null;CP.arcDrag=null;CP.measure=null;CP.eraseStroke=null;CP.eraseRem=null; }
+});
+cpCv.addEventListener('wheel',function(e){
+  e.preventDefault();
+  var sp=cpEventPos(e),wp=s2w(sp.x,sp.y);
+  var f=e.deltaY<0?1.12:0.89;
+  CP.view.unit=Math.max(8,Math.min(400,CP.view.unit*f));
+  CP.view.cx=wp.x-(sp.x-CP.W/2)/CP.view.unit;
+  CP.view.cy=wp.y+(sp.y-CP.H/2)/CP.view.unit;
+  cpDraw();cpScheduleSave();
+},{passive:false});
+
+cpCv.addEventListener('contextmenu',function(e){
+  e.preventDefault();
+  /* 左键拖动中按右键：取消本次橡皮擦除或圆规拖动（左键按住时右键只触发 contextmenu） */
+  if(CP.eraseStroke){cpEraseCancel();return;}
+  if(CP.arcDrag){cpArcCancel();return;}
+  if(CP.measure){CP.measure=null;cpDraw();return;}
+  if(CP.pending.length){cpCancelPending();return;}
+  if(Date.now()<cpCtxSuppressUntil)return;
+  var sp=cpEventPos(e),wp=s2w(sp.x,sp.y),G=cpGeom();
+  var tol=16/CP.view.unit,best=null,bd=tol;
+  Object.keys(CP.guide).forEach(function(cid){
+    var p=G.P[cid];if(!p)return;
+    var r=CP.guide[cid];if(!(r>0))return;
+    var d=Math.abs(cpDist(wp,p)-r);
+    if(d<bd){bd=d;best=cid;}
+  });
+  if(!best){
+    var hp=cpHitPoint(wp);
+    if(hp&&CP.guide[hp.id])best=hp.id;
+  }
+  if(best){
+    /* 仅隐藏虚线半径环，已画的实线弧保留；半径仍记忆，再点圆心可重现 */
+    delete CP.guide[best];
+    cpDraw();cpScheduleSave();
+  }
+});
+
+cpBar.addEventListener('click',function(e){
+  var b=e.target.closest('.cp-tool');if(!b)return;
+  var t=b.dataset.tool;if(!t)return;
+  CP.tool=t;CP.pending=[];cpNewIds.clear();CP.sel=null;CP.arcDrag=null;CP.measure=null;
+  qsa('.cp-tool[data-tool]',cpBar).forEach(function(x){x.classList.toggle('on',x===b);});
+  cpUpdateRadiusPanel();
+  cpSetHint();cpDraw();
+});
+cpRadiusPanel.addEventListener('click',function(e){
+  var opt=e.target.closest('.cp-r-opt');
+  if(opt){
+    CP.radiusMode=opt.dataset.rmode==='unit'?'unit':'free';
+    CP.measure=null;CP.arcDrag=null;
+    cpUpdateRadiusPanel();cpSetHint();cpDraw();cpScheduleSave();
+    return;
+  }
+  if(e.target.closest('#cpRReset')){
+    CP.unitR=null;CP.unitLine=null;CP.measure=null;CP.arcDrag=null;
+    cpUpdateRadiusPanel();cpSetHint();cpDraw();cpScheduleSave();
+  }
+});
+(function(){
+  var pb=cpBar.querySelector('[data-tool="seg"]');
+  if(pb) pb.classList.add('on');
+  cpUpdateRadiusPanel();
+  cpSetHint();
+})();
+qs('#cpUndo',compass).addEventListener('click',cpUndo);
+qs('#cpClear',compass).addEventListener('click',async function(){
+  if(!CP.pts.length&&!CP.lines.length&&!CP.circles.length&&!CP.arcs.length&&!CP.strokes.length)return;
+  var ok=await cpConfirm({title:'清空尺规画布？',msg:'将删除当前所有点、线段、弧和笔迹，清空后仍可撤销。',okText:'清空',danger:true});
+  if(!ok)return;
+  cpPushUndo();CP.pts=[];CP.lines=[];CP.circles=[];CP.arcs=[];CP.strokes=[];CP.guide={};CP.radii={};CP.unitLine=null;CP.stroke=null;CP.arcDrag=null;CP.measure=null;CP.pending=[];CP.sel=null;cpDraw();cpScheduleSave();
+});
+qs('#cpSave',compass).addEventListener('click',function(){saveCanvas(cpCv,'compass');});
+qs('#cpBack',compass).addEventListener('click',showHome);
+qs('#cpWinMax',compass).addEventListener('click',function(){ if(window.winToggleMax) window.winToggleMax(); });
+qs('.cp-bar',compass).addEventListener('dblclick',function(e){
+  if(e.target.closest('button'))return;
+  if(window.winToggleMax) window.winToggleMax();
+});
+qs('#cpZin',compass).addEventListener('click',function(){cpZoom(1.2);});
+qs('#cpZout',compass).addEventListener('click',function(){cpZoom(0.83);});
+qs('#cpZreset',compass).addEventListener('click',function(){CP.view={cx:0,cy:0,unit:42};cpDraw();cpScheduleSave();});
+function cpZoom(f){
+  CP.view.unit=Math.max(8,Math.min(400,CP.view.unit*f));cpDraw();cpScheduleSave();
+}
+window.addEventListener('keydown',function(e){
+  if(compass.hidden)return;
+  var typing=document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if(e.key==='Escape'&&!typing){
+    if(CP.pending.length){CP.pending=[];cpSetHint();cpDraw();}
+    else if(CP.sel){CP.sel=null;cpDraw();}
+    return;
+  }
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();cpUndo();}
+  if(e.key==='Delete'||e.key==='Backspace'){
+    if(typing)return;
+    if(CP.sel) cpDeleteSel();
+  }
+});
+
+function openCompass(){
+  compass.hidden=false;
+  cpLoadState();
+  requestAnimationFrame(function(){cpResize();cpUpdateRadiusPanel();cpSetHint();cpDraw();});
+}
+
+/* 初始：首页 */
+updateBadge();
+home.hidden=false;
+})();
+</script>
+<script>
 if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){
   window.addEventListener('load',function(){
     navigator.serviceWorker.register('sw.js').catch(function(){});
   });
 }
+</script>
+<script>
+/* ============================================================
+   函数一键分析 · 自动求交 · 题型模板（独立增量）
+============================================================ */
+(function(){
+'use strict';
+var $=function(s,r){return (r||document).querySelector(s);};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function toast(m){ if(window.toast) window.toast(m); }
+function dnum(v){ return (typeof window.dnum==='function')?window.dnum(v):(isFinite(v)?Number(v).toFixed(2):'—'); }
+
+/* ---------- 样式 ---------- */
+var st=document.createElement('style');
+st.textContent=[
+'.an-btn{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 10px;border:0;border-radius:9px;background:transparent;color:#4a4f57;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}',
+'.an-btn:hover{background:#e9ecf2}',
+'.an-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}',
+'.app.mode-geo #btn-an,.app.mode-three #btn-tpl{display:none}',
+'.an-mask{position:fixed;inset:0;z-index:125;background:rgba(18,26,45,.42);display:none;align-items:center;justify-content:center;padding:20px}',
+'.an-mask.show{display:flex}',
+'.an-box{width:min(620px,100%);max-height:84vh;display:flex;flex-direction:column;background:#fff;border-radius:18px;box-shadow:0 28px 64px rgba(18,26,45,.32);overflow:hidden}',
+'.an-head{display:flex;align-items:center;gap:10px;padding:16px 18px 12px;border-bottom:1px solid #eef1f6}',
+'.an-head h3{margin:0;font-size:16px;flex:1}',
+'.an-x{width:30px;height:30px;border:0;border-radius:9px;background:#f1f3f7;color:#5b616a;font-size:16px;cursor:pointer}',
+'.an-body{padding:14px 18px 18px;overflow:auto}',
+'.an-sec{margin-bottom:16px}',
+'.an-sec h4{margin:0 0 8px;font-size:13px;color:#2b3550;display:flex;align-items:center;gap:8px}',
+'.an-dot{width:9px;height:9px;border-radius:50%;flex:none}',
+'.an-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #eef1f6;border-radius:11px;margin-bottom:7px;background:#fafbfe}',
+'.an-coord{flex:1;min-width:0;font-size:13px;color:#23304a;font-variant-numeric:tabular-nums}',
+'.an-coord small{color:#8a94a6;margin-left:6px}',
+'.an-act{border:1px solid #dbe3f5;background:#fff;color:#3857d6;border-radius:8px;padding:5px 9px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap}',
+'.an-act:hover{background:#eef2ff}',
+'.an-act.ghost{color:#6b7688;border-color:#e3e7ef}',
+'.an-empty{color:#93a0b5;font-size:12.5px;padding:6px 2px;line-height:1.7}',
+'.an-tpl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}',
+'.an-tpl{text-align:left;border:1px solid #e6ebf5;background:#fafbff;border-radius:14px;padding:14px;cursor:pointer;font-family:inherit}',
+'.an-tpl:hover{border-color:#9db4f5;background:#f3f6ff}',
+'.an-tpl b{display:block;font-size:13.5px;color:#1f2733;margin-bottom:5px}',
+'.an-tpl p{margin:0;font-size:12px;color:#6b7688;line-height:1.6}',
+'.an-tpl code{display:block;margin-top:8px;font-size:11.5px;color:#3857d6;background:#eef2ff;border-radius:7px;padding:6px 8px;white-space:pre-wrap;word-break:break-all}',
+'.an-chip{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);z-index:40;display:none;align-items:center;gap:10px;background:rgba(24,34,56,.92);color:#fff;font-size:12.5px;padding:8px 12px;border-radius:999px;box-shadow:0 8px 22px rgba(16,24,40,.3);max-width:90%}',
+'.an-chip.show{display:flex}',
+'.an-chip button{border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}',
+'#anCv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}'
+].join('\n');
+document.head.appendChild(st);
+
+/* ---------- 工具条按钮 ---------- */
+function iconChart(){return '<svg viewBox="0 0 24 24"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>';}
+function iconTpl(){return '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>';}
+var saveBtn=$('#btn-saveimg');
+var anBtn=document.createElement('button');
+anBtn.className='an-btn';anBtn.id='btn-an';anBtn.type='button';anBtn.title='一键分析：零点、交点、极值、切线';
+anBtn.innerHTML=iconChart()+'分析';
+var tplBtn=document.createElement('button');
+tplBtn.className='an-btn';tplBtn.id='btn-tpl';tplBtn.type='button';tplBtn.title='常见题型模板';
+tplBtn.innerHTML=iconTpl()+'模板';
+if(saveBtn&&saveBtn.parentNode){ saveBtn.parentNode.insertBefore(anBtn,saveBtn); saveBtn.parentNode.insertBefore(tplBtn,anBtn); }
+
+/* ---------- 弹层 ---------- */
+var mask=document.createElement('div');mask.className='an-mask';mask.id='anMask';
+mask.innerHTML='<div class="an-box"><div class="an-head"><h3 id="anTitle">函数分析</h3><button class="an-x" id="anClose" type="button">×</button></div><div class="an-body" id="anBody"></div></div>';
+document.body.appendChild(mask);
+function closeAn(){ mask.classList.remove('show'); }
+$('#anClose',mask).addEventListener('click',closeAn);
+mask.addEventListener('click',function(e){ if(e.target===mask) closeAn(); });
+
+/* ---------- 切线浮层 ---------- */
+var stage=$('#stage');
+var anCv=document.createElement('canvas');anCv.id='anCv';stage.appendChild(anCv);
+var anCtx=anCv.getContext('2d');
+var chip=document.createElement('div');chip.className='an-chip';chip.id='anChip';
+chip.innerHTML='<span id="anChipTxt"></span><button id="anChipClear" type="button">清除切线</button>';
+stage.appendChild(chip);
+var tangent=null,anRAF=0;
+function anSize(){
+  var r=anCv.getBoundingClientRect();var dpr=Math.min(3,window.devicePixelRatio||1);
+  if(anCv.width!==Math.round(r.width*dpr)){anCv.width=Math.round(r.width*dpr);anCv.height=Math.round(r.height*dpr);}
+  anCtx.setTransform(dpr,0,0,dpr,0,0);return {w:r.width,h:r.height};
+}
+function anDraw(){
+  anRAF=requestAnimationFrame(anDraw);
+  if(!tangent) return;
+  var sz=anSize(),ctx=anCtx;
+  ctx.clearRect(0,0,sz.w,sz.h);
+  var ex=S.exprs.filter(function(e){return e.id===tangent.id;})[0];
+  if(!ex||!ex.fn) return;
+  var x=tangent.x,y=tangent.y,m=tangent.m;
+  var sx=toX(x),sy=toY(y),u=S.view.unit;
+  ctx.strokeStyle=ex.color||'#3d7be0';ctx.lineWidth=2;ctx.setLineDash([7,5]);
+  ctx.beginPath();ctx.moveTo(0,sy+m*u*sx);ctx.lineTo(sz.w,sy+m*u*(sx-sz.w));ctx.stroke();ctx.setLineDash([]);
+  ctx.beginPath();ctx.arc(sx,sy,5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.lineWidth=2.5;ctx.strokeStyle=ex.color||'#3d7be0';ctx.stroke();
+}
+function startTangent(ex,x,y){
+  var h=1e-4*Math.max(1,Math.abs(x));
+  var y1=curveYAt(ex,x-h),y2=curveYAt(ex,x+h);
+  var m=(y1===null||y2===null)?0:(y2-y1)/(2*h);
+  tangent={id:ex.id,x:x,y:y,m:m};
+  chip.classList.add('show');
+  $('#anChipTxt').textContent='切线：y='+dnum(y)+'+'+dnum(m)+'(x−'+dnum(x)+')，斜率 k='+dnum(m);
+  if(!anRAF) anDraw();
+  closeAn();
+}
+$('#anChipClear').addEventListener('click',function(){
+  tangent=null;chip.classList.remove('show');anCtx.clearRect(0,0,anCv.width,anCv.height);
+});
+
+/* ---------- 数值工具 ---------- */
+function dedupNums(arr,tol){
+  var a=arr.slice().sort(function(p,q){return p-q;}),out=[];
+  a.forEach(function(v){ if(!out.length||Math.abs(v-out[out.length-1])>(tol||1e-5)*(1+Math.abs(v))) out.push(v); });
+  return out;
+}
+function analyzeExpr(ex){
+  var r=curveXRange(ex); if(!r) return null;
+  var lo=r[0],hi=r[1];
+  var yAt=function(x){return curveYAt(ex,x);};
+  var zeros=dedupNums(curveRoots(yAt,lo,hi,1400,function(){return true;}));
+  var deriv=function(x){
+    var h=1e-4*Math.max(1,Math.abs(x));
+    var a=yAt(x-h),b=yAt(x+h);
+    if(a===null||b===null)return null;
+    return (b-a)/(2*h);
+  };
+  var droots=dedupNums(curveRoots(deriv,lo,hi,1400,function(){return true;}));
+  var ext=[];
+  droots.forEach(function(x){
+    var h=1e-3*Math.max(1,Math.abs(x));
+    var y0=yAt(x),yl=yAt(x-h),yr=yAt(x+h);
+    if(y0===null||yl===null||yr===null)return;
+    if(y0>yl&&y0>yr) ext.push({x:x,y:y0,kind:'max'});
+    else if(y0<yl&&y0<yr) ext.push({x:x,y:y0,kind:'min'});
+  });
+  return {zeros:zeros,ext:ext};
+}
+function markPoint(x,y,color){
+  try{
+    var name=geoAddPoint(x,y,color);
+    if(window.requestDraw) requestDraw();
+    if(window.commit) commit();
+    return name;
+  }catch(e){ return null; }
+}
+function locate(x,y){
+  S.view.cx=x;S.view.cy=y;
+  if(window.requestDraw) requestDraw();
+  closeAn();
+}
+function rowHtml(ex,item,kind){
+  var label=kind==='zero'?'零点':(kind==='max'?'极大值':(kind==='min'?'极小值':'交点'));
+  var coord='('+dnum(item.x)+', '+dnum(item.y)+')';
+  var acts='<button class="an-act" data-act="locate" data-x="'+item.x+'" data-y="'+item.y+'">定位</button>'+
+           '<button class="an-act" data-act="mark" data-x="'+item.x+'" data-y="'+item.y+'" data-c="'+(ex.color||'')+'">标记</button>';
+  if(kind!=='isx') acts+='<button class="an-act ghost" data-act="tan" data-id="'+ex.id+'" data-x="'+item.x+'" data-y="'+item.y+'">切线</button>';
+  return '<div class="an-row"><div class="an-coord">'+label+' <b>'+coord+'</b></div>'+acts+'</div>';
+}
+function openAnalysis(){
+  if(S.tab!=='func'){ toast('请先切到「函数图像」模式'); return; }
+  var valid=S.exprs.filter(function(e){return e.fn&&!e.err;});
+  var body=$('#anBody');
+  if(!valid.length){ body.innerHTML='<div class="an-empty">还没有可分析的函数。先在右侧输入解析式，例如 y=x^2-2x-3。</div>'; $('#anTitle').textContent='函数分析'; mask.classList.add('show'); return; }
+  var html='';
+  /* 交点（两两） */
+  var isx=[];
+  for(var i=0;i<valid.length;i++)for(var j=i+1;j<valid.length;j++){
+    var pts=[];
+    try{ pts=isectCurveCurve(valid[i],valid[j])||[]; }catch(e){ pts=[]; }
+    pts.forEach(function(p){ isx.push({x:p.x,y:p.y,a:valid[i].id,b:valid[j].id}); });
+  }
+  isx=dedupNums(isx.map(function(p){return p.x;}),1e-4).map(function(x){
+    return isx.filter(function(p){return Math.abs(p.x-x)<1e-4*(1+Math.abs(x));})[0];
+  });
+  if(isx.length){
+    html+='<div class="an-sec"><h4><span class="an-dot" style="background:#e0574c"></span>两函数交点（'+isx.length+'）<button class="an-act" id="anMarkAll" style="margin-left:auto">全部标记到画布</button></h4>';
+    isx.forEach(function(p){
+      var ei=S.exprs.filter(function(e){return e.id===p.a;})[0]||valid[0];
+      html+=rowHtml(ei,p,'isx');
+    });
+    html+='</div>';
+  }
+  valid.forEach(function(ex){
+    var r=analyzeExpr(ex); if(!r)return;
+    var has=r.zeros.length||r.ext.length;
+    html+='<div class="an-sec"><h4><span class="an-dot" style="background:'+(ex.color||'#3d7be0')+'"></span>'+esc(ex.text||('函数 '+ex.id))+'</h4>';
+    if(!has){ html+='<div class="an-empty">在当前显示范围内没有检测到零点或极值（可放大/平移后再分析）。</div>'; }
+    r.zeros.forEach(function(x){ html+=rowHtml(ex,{x:x,y:curveYAt(ex,x)},'zero'); });
+    r.ext.forEach(function(it){ html+=rowHtml(ex,it,it.kind); });
+    html+='</div>';
+  });
+  if(!html) html='<div class="an-empty">没有检测到结果。请确认函数已正确输入，或调整显示范围。</div>';
+  body.innerHTML=html;
+  $('#anTitle').textContent='函数分析（保留 '+(typeof S.dec==='number'?S.dec:2)+' 位小数）';
+  mask.classList.add('show');
+}
+$('#anBody').addEventListener('click',function(e){
+  var b=e.target.closest('button[data-act]'); if(!b)return;
+  var act=b.dataset.act,x=parseFloat(b.dataset.x),y=parseFloat(b.dataset.y);
+  if(act==='locate') locate(x,y);
+  else if(act==='mark'){ var nm=markPoint(x,y,b.dataset.c); toast(nm?('已标记点 '+nm):'标记失败'); b.textContent='已标记'; b.disabled=true; }
+  else if(act==='tan'){ var ex=S.exprs.filter(function(q){return String(q.id)===b.dataset.id;})[0]; if(ex) startTangent(ex,x,y); }
+});
+document.addEventListener('click',function(e){
+  if(e.target&&e.target.id==='anMarkAll'){
+    var rows=$('#anBody').querySelectorAll('button[data-act="mark"]');
+    rows.forEach(function(b){ if(!b.disabled){ b.click(); } });
+    toast('已把交点标记到画布');
+  }
+});
+anBtn.addEventListener('click',openAnalysis);
+
+/* ---------- 题型模板 ---------- */
+var TPL=[
+ {t:'二次函数：顶点与对称轴',d:'顶点式 y=a(x−h)²+k，一键载入并标出顶点、提示对称轴。',
+  code:'y=(x-2)^2-3',mark:[{x:2,y:-3}],tip:'顶点 (2, −3)，对称轴 x=2'},
+ {t:'方程组：两条直线的交点',d:'载入两个一次函数，自动标出它们的交点（解方程组）。',
+  code:'y=2*x-1\ny=-x+5',mark:[{x:2,y:3}],tip:'交点 (2, 3)，即方程组的解'},
+ {t:'分段函数与定义域',d:'用两行分别表示 x≤0 与 x>0 两段，演示定义域拼接。',
+  code:'y=x^2, x<=0\ny=x+2, x>0',mark:[],tip:'两段在 x=0 处相接，注意定义域不重叠、不漏掉'}
+];
+function loadTemplate(idx){
+  var t=TPL[idx]; if(!t)return;
+  if(window.setTab) setTab('func');
+  var lines=t.code.split('\n');
+  while(S.exprs.length<lines.length){ if(window.addRow) addRow(); else break; }
+  lines.forEach(function(txt,i){
+    var ex=S.exprs[i]; if(!ex)return;
+    ex.text=txt;
+    if(window.recompile) recompile(ex);
+  });
+  if(window.renderRows) renderRows();
+  if(window.refreshErrBar) refreshErrBar();
+  if(window.requestDraw) requestDraw();
+  if(window.commit) commit();
+  t.mark.forEach(function(p){ markPoint(p.x,p.y,'#e0574c'); });
+  toast(t.tip);
+  closeAn();
+}
+function openTemplates(){
+  if(S.tab!=='func'){ if(window.setTab) setTab('func'); }
+  $('#anTitle').textContent='常见题型模板';
+  $('#anBody').innerHTML='<div class="an-tpl-grid">'+TPL.map(function(t,i){
+    return '<button class="an-tpl" data-tpl="'+i+'"><b>'+esc(t.t)+'</b><p>'+esc(t.d)+'</p><code>'+esc(t.code)+'</code></button>';
+  }).join('')+'</div>';
+  mask.classList.add('show');
+}
+tplBtn.addEventListener('click',openTemplates);
+$('#anBody').addEventListener('click',function(e){
+  var c=e.target.closest('.an-tpl'); if(c) loadTemplate(parseInt(c.dataset.tpl,10));
+});
+})();
+</script>
+<script>
+/* 几何：叠加函数折叠组 / 顶点吸附开关 / 重合点合并 */
+(function(){
+'use strict';
+var $=function(s,r){return (r||document).querySelector(s);};
+var st=document.createElement('style');
+st.textContent=[
+'.geo-fn-group{border-bottom:1px solid #eef1f6}',
+'.geo-fn-head{width:100%;display:flex;align-items:center;gap:7px;border:0;background:transparent;padding:9px 12px 7px;font-size:12px;font-weight:700;color:#6b7688;cursor:pointer;text-align:left;font-family:inherit}',
+'.geo-fn-head:hover{color:#3857d6}',
+'.gf-caret{display:inline-block;transition:transform .15s;font-size:10px}',
+'.geo-fn-group.collapsed .gf-caret{transform:rotate(-90deg)}',
+'.gf-n{background:#eef2ff;color:#3857d6;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700}',
+'.geo-fn-group.collapsed .geo-fn-body{display:none}',
+'.geo-fn-body .row{border-radius:0}'
+].join('\n');
+document.head.appendChild(st);
+
+/* 顶点吸附开关（默认开，与 3D 吸附体验一致） */
+try{
+  var savedSnap=localStorage.getItem('fnplot.geosnap');
+  if(savedSnap==='0'&&typeof S!=='undefined') S.geo.snap=false;
+}catch(e){}
+var bar=$('#geobar');
+if(bar){
+  var btn=document.createElement('button');
+  btn.className='gtool is-on';btn.id='geo-snap';btn.type='button';
+  btn.title='顶点吸附：靠近已有顶点时自动复用；关闭后可自由放点';
+  btn.setAttribute('aria-label','顶点吸附');
+  btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 4h3M15 4h3M6 9h3M15 9h3"/></svg>';
+  function sync(){ btn.classList.toggle('is-on',!(typeof S!=='undefined'&&S.geo.snap===false)); }
+  sync();
+  btn.addEventListener('click',function(){
+    var nowOn=(S.geo.snap!==false);
+    S.geo.snap=!nowOn;
+    try{ localStorage.setItem('fnplot.geosnap',S.geo.snap===false?'0':'1'); }catch(e){}
+    sync();
+    if(window.toast) window.toast(S.geo.snap===false?'已关闭顶点吸附，可自由放点':'已开启顶点吸附');
+  });
+  bar.appendChild(btn);
+}
+
+/* 把 src 点的所有引用改到 keep，再删除 src（用于近似重合合并） */
+window.geoMergePoints=function(src,keep){
+  if(!src||!keep||src===keep) return;
+  var NAME_KEYS=['a','b','c','p','v','pt','line'];
+  function remapStr(v){ return (typeof v==='string'&&v===src)?keep:v; }
+  S.geo.objs.forEach(function(o){
+    NAME_KEYS.forEach(function(k){ if(o[k]!==undefined) o[k]=remapStr(o[k]); });
+    if(Array.isArray(o.pts)) o.pts=o.pts.map(remapStr);
+    ['on','dep'].forEach(function(nest){
+      if(o[nest]&&typeof o[nest]==='object'){
+        Object.keys(o[nest]).forEach(function(k){
+          if(typeof o[nest][k]==='string') o[nest][k]=remapStr(o[nest][k]);
+        });
+      }
+    });
+  });
+  S.geo.objs=S.geo.objs.filter(function(o){ return o.name!==src; });
+  S.activeId=keep;
+  if(window.renderGeoRows) renderGeoRows();
+  if(window.requestDraw) requestDraw();
+  if(window.commit) commit();
+  if(window.toast) toast('已合并到点 '+keep);
+};
+})();
+</script>
+<script>
+/* P2：桌面默认收起虚拟键盘 + 3 步新手引导 */
+(function(){
+'use strict';
+var $=function(s,r){return (r||document).querySelector(s);};
+var app=$('#app');
+var st=document.createElement('style');
+st.textContent=[
+'.ob-mask{position:fixed;inset:0;z-index:135;background:rgba(18,26,45,.46);display:none;align-items:center;justify-content:center;padding:20px}',
+'.ob-mask.show{display:flex}',
+'.ob-box{width:min(440px,100%);background:#fff;border-radius:20px;padding:26px 26px 20px;box-shadow:0 28px 64px rgba(18,26,45,.34)}',
+'.ob-step{width:40px;height:40px;border-radius:13px;background:linear-gradient(145deg,#5b7cfa,#3a56d4);color:#fff;display:grid;place-items:center;font-weight:800;font-size:17px;margin-bottom:14px}',
+'.ob-box h3{margin:0 0 8px;font-size:18px;color:#1f2733}',
+'.ob-box p{margin:0 0 20px;font-size:13.5px;line-height:1.75;color:#5b6475}',
+'.ob-dots{display:flex;gap:6px;margin-bottom:16px}',
+'.ob-dots i{width:7px;height:7px;border-radius:50%;background:#d6dce8;display:block}',
+'.ob-dots i.on{background:#3a56d4;width:18px;border-radius:999px}',
+'.ob-acts{display:flex;align-items:center;gap:8px}',
+'.ob-acts .sp{flex:1}',
+'.ob-btn{border:0;border-radius:11px;padding:9px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}',
+'.ob-btn.ghost{background:transparent;color:#8a94a6}',
+'.ob-btn.primary{background:linear-gradient(145deg,#5b7cfa,#3a56d4);color:#fff;box-shadow:0 6px 14px rgba(76,110,245,.28)}',
+'.ob-btn:disabled{opacity:.4;cursor:default}',
+'.guide-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:#5b616a;cursor:pointer}',
+'.guide-btn:hover{background:#e9ecf2}',
+'.guide-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}'
+].join('\n');
+document.head.appendChild(st);
+
+/* ---- 桌面端默认收起虚拟键盘（可手动展开，记忆选择） ---- */
+var KB_KEY='fnplot.kb';
+function applyKb(off){
+  if(typeof S==='undefined')return;
+  S.kbVisible=!off;
+  app.classList.toggle('kb-off',off);
+  var svg=$('#btn-kb svg');
+  if(svg) svg.style.transform=off?'rotate(180deg)':'';
+}
+try{
+  var saved=localStorage.getItem(KB_KEY);
+  var desktop=window.matchMedia&&window.matchMedia('(pointer:fine)').matches&&window.innerWidth>=720;
+  if(saved==='0') applyKb(true);
+  else if(saved==='1') applyKb(false);
+  else if(desktop){ applyKb(true); localStorage.setItem(KB_KEY,'0'); }
+}catch(e){}
+var kbBtn=$('#btn-kb');
+if(kbBtn) kbBtn.addEventListener('click',function(){
+  setTimeout(function(){ try{ localStorage.setItem(KB_KEY,S.kbVisible?'1':'0'); }catch(e){} },60);
+});
+
+/* ---- 3 步引导 ---- */
+var STEPS=[
+ {t:'第一步：输入函数',d:'在右侧输入框写解析式，例如 x^2-2x-3，曲线会立刻画出来；点「范围」还能限定自变量区间。'},
+ {t:'第二步：拖点看坐标',d:'用「点」工具在画布上放点，或在曲线上放「对象上的点」，拖动时坐标和读数会实时变化。'},
+ {t:'第三步：分析与求交',d:'点底部「分析」可一键找零点、极值和两函数交点，还能看切线；「模板」里有二次函数、方程组、分段函数等常用题型。'}
+];
+var mask=document.createElement('div');mask.className='ob-mask';mask.id='obMask';
+mask.innerHTML='<div class="ob-box">'+
+ '<div class="ob-dots" id="obDots"></div>'+
+ '<div class="ob-step" id="obNum">1</div>'+
+ '<h3 id="obTitle"></h3><p id="obText"></p>'+
+ '<div class="ob-acts"><button class="ob-btn ghost" id="obSkip" type="button">不再提示</button><span class="sp"></span>'+
+ '<button class="ob-btn ghost" id="obPrev" type="button">上一步</button>'+
+ '<button class="ob-btn primary" id="obNext" type="button">下一步</button></div></div>';
+document.body.appendChild(mask);
+var idx=0;
+function renderOb(){
+  var s=STEPS[idx];
+  $('#obNum').textContent=String(idx+1);
+  $('#obTitle').textContent=s.t;
+  $('#obText').textContent=s.d;
+  $('#obDots').innerHTML=STEPS.map(function(_,i){return '<i class="'+(i===idx?'on':'')+'"></i>';}).join('');
+  $('#obPrev').disabled=(idx===0);
+  $('#obNext').textContent=(idx===STEPS.length-1)?'开始使用':'下一步';
+}
+function closeOb(remember){
+  mask.classList.remove('show');
+  if(remember){ try{ localStorage.setItem('fnplot.onboarded','1'); }catch(e){} }
+}
+$('#obNext').addEventListener('click',function(){
+  if(idx<STEPS.length-1){ idx++; renderOb(); }
+  else closeOb(true);
+});
+$('#obPrev').addEventListener('click',function(){ if(idx>0){ idx--; renderOb(); } });
+$('#obSkip').addEventListener('click',function(){ closeOb(true); });
+mask.addEventListener('click',function(e){ if(e.target===mask) closeOb(false); });
+function openGuide(){ idx=0; renderOb(); mask.classList.add('show'); }
+window.openGuide=openGuide;
+try{
+  if(localStorage.getItem('fnplot.onboarded')!=='1'){ setTimeout(openGuide,700); }
+}catch(e){}
+
+/* 工具栏「?」重新打开引导 */
+var gear=$('#btn-gear');
+if(gear&&gear.parentNode){
+  var hb=document.createElement('button');
+  hb.className='guide-btn';hb.id='btn-guide';hb.type='button';hb.title='新手引导';hb.setAttribute('aria-label','新手引导');
+  hb.innerHTML='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.4 2.4 0 1 1 3.3 2.2c-.8.4-1 .9-1 1.7"/><circle cx="12" cy="16.6" r=".6" fill="currentColor" stroke="none"/></svg>';
+  gear.parentNode.insertBefore(hb,gear);
+  hb.addEventListener('click',openGuide);
+}
+/* 首页底部也放一个入口 */
+var foot=document.querySelector('.hm-foot');
+if(foot){
+  var fb=document.createElement('button');
+  fb.type='button';fb.className='an-act ghost';fb.style.marginTop='8px';fb.textContent='查看 3 步新手引导';
+  fb.addEventListener('click',openGuide);
+  foot.appendChild(document.createElement('br'));foot.appendChild(fb);
+}
+})();
 </script>
 </body>
 </html>
