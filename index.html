@@ -120,6 +120,7 @@ button{font-family:inherit}
 .readout .ro-line{display:flex;align-items:center;gap:6px}
 .readout .ro-line i{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
 .readout .ro-line span{white-space:nowrap}
+.readout .ro-more{margin-top:3px;font-size:10.5px;line-height:1.4;color:#98a0a9;white-space:nowrap}
 
 /* ---------- 工具栏 ---------- */
 .toolbar{
@@ -919,6 +920,28 @@ const COLORS=['#3d7be0','#e0574c','#22a06b','#9254de','#0e9aa8','#e08a1e'];
 
 /* ================= 表达式解析（词法 → 递归下降 → 求值） ================= */
 const CONSTS={pi:Math.PI,e:Math.E};
+/* 实数分数幂：负底数 + 奇分母分数指数（如 (-8)^(1/3)=-2、(-8)^(2/3)=4）在实数域有定义，
+   Math.pow 对负底数的非整数指数返回 NaN，这里把指数近似为有理数 p/q 后处理。 */
+function gcdInt(a,b){ a=Math.abs(a); b=Math.abs(b); while(b){ const t=a%b; a=b; b=t; } return a||1; }
+function approxRational(x,maxDen,tol){
+  if(!isFinite(x)) return null;
+  const sign=x<0?-1:1, ax=Math.abs(x);
+  for(let q=1;q<=maxDen;q++){
+    const p=Math.round(ax*q);
+    if(Math.abs(ax-p/q)<=tol){ const g=gcdInt(p,q); return {p:sign*(p/g),q:q/g}; }
+  }
+  return null;
+}
+function realPow(a,b){
+  if(a>=0||Number.isInteger(b)) return Math.pow(a,b);
+  const r=approxRational(b,64,1e-7);
+  if(r&&r.q%2===1){
+    const mag=Math.pow(-a,b);
+    if(!isFinite(mag)) return NaN;
+    return (Math.abs(r.p)%2===1)?-mag:mag;
+  }
+  return Math.pow(a,b);
+}
 const FUNCS={
   sin:{n:1,f:x=>Math.sin(x)},cos:{n:1,f:x=>Math.cos(x)},tan:{n:1,f:x=>Math.tan(x)},
   cot:{n:1,f:x=>1/Math.tan(x)},sec:{n:1,f:x=>1/Math.cos(x)},csc:{n:1,f:x=>1/Math.sin(x)},
@@ -926,11 +949,12 @@ const FUNCS={
   sinh:{n:1,f:x=>Math.sinh(x)},cosh:{n:1,f:x=>Math.cosh(x)},tanh:{n:1,f:x=>Math.tanh(x)},
   sqrt:{n:1,f:x=>Math.sqrt(x)},cbrt:{n:1,f:x=>Math.cbrt(x)},abs:{n:1,f:x=>Math.abs(x)},
   exp:{n:1,f:x=>Math.exp(x)},ln:{n:1,f:x=>Math.log(x)},log:{n:1,f:x=>Math.log10(x)},
+  lg:{n:1,f:x=>Math.log10(x)},
   log10:{n:1,f:x=>Math.log10(x)},log2:{n:1,f:x=>Math.log2(x)},
   floor:{n:1,f:x=>Math.floor(x)},ceil:{n:1,f:x=>Math.ceil(x)},round:{n:1,f:x=>Math.round(x)},
   sign:{n:1,f:x=>Math.sign(x)},
   max:{n:'2+',f:(...a)=>Math.max(...a)},min:{n:'2+',f:(...a)=>Math.min(...a)},
-  mod:{n:2,f:(a,b)=>((a%b)+b)%b},pow:{n:2,f:(a,b)=>Math.pow(a,b)},atan2:{n:2,f:(a,b)=>Math.atan2(a,b)}
+  mod:{n:2,f:(a,b)=>((a%b)+b)%b},pow:{n:2,f:(a,b)=>realPow(a,b)},atan2:{n:2,f:(a,b)=>Math.atan2(a,b)}
 };
 
 function tokenize(input){
@@ -1075,7 +1099,7 @@ function makeEvaluator(ast){
         if(n.op==='-')return a-b;
         if(n.op==='*')return a*b;
         if(n.op==='/')return a/b;
-        return Math.pow(a,b);
+        return realPow(a,b);
       }
       case 'fn':{
         const args=n.args.map(function(t){return ev(t,v);});
@@ -1265,7 +1289,8 @@ function dg(){
 /* 固定位数的坐标文字：保留 0 位时不带小数点 */
 function dnum(v){
   const d=dg();
-  if(!isFinite(v)) return '—';
+  // 注意：isFinite(null) 会把 null 转成 0，必须先按类型拦截，否则 null.toFixed 直接报错
+  if(typeof v!=='number'||!isFinite(v)) return '—';
   let s=v.toFixed(d);
   if(s==='-0'||s==='-0.0') s=(0).toFixed(d);
   return s;
@@ -5142,6 +5167,7 @@ function commit(){
   hi=history.length-1;
   if(history.length>70){ history.shift();hi--; }
   updateHistBtns();
+  scheduleProjectSave();
 }
 function scheduleCommit(){
   clearTimeout(histTimer);
@@ -5208,6 +5234,152 @@ function undo(){
 function redo(){
   clearTimeout(histTimer);
   if(hi<history.length-1){ hi++;applySnapshot(history[hi]);updateHistBtns(); }
+}
+
+/* ================= 工程自动保存 / 导入导出 ================= */
+const PROJ_KEY='fnplot.project.v1';
+const PROJ_VER=1;
+let projectReady=false, projectSaveTimer=0;
+function projectData(){
+  let snap=null;
+  try{ snap=snapshot(); }catch(e){ snap=null; }
+  return {
+    v:PROJ_VER, savedAt:Date.now(), snap:snap,
+    tab:S.tab,
+    view:{cx:S.view.cx,cy:S.view.cy,unit:S.view.unit},
+    dec:S.dec
+  };
+}
+const PREV_KEY='fnplot.project.previous.v1';
+function projectHasContent(){
+  if(S.exprs&&S.exprs.some(function(e){return String(e.text||'').trim();})) return true;
+  if(S.geo&&S.geo.objs&&S.geo.objs.length) return true;
+  if(S.three&&S.three.objs&&S.three.objs.length) return true;
+  return false;
+}
+function savePreviousProject(){
+  if(!projectHasContent()) return;
+  try{ localStorage.setItem(PREV_KEY,JSON.stringify(projectData())); }catch(e){}
+}
+function hasPreviousProject(){
+  try{ return !!localStorage.getItem(PREV_KEY); }catch(e){ return false; }
+}
+function refreshUndoBtn(){
+  var b=document.getElementById('hmUndoImport');
+  if(b) b.hidden=!hasPreviousProject();
+}
+function undoImport(){
+  var raw=null;
+  try{ raw=localStorage.getItem(PREV_KEY); }catch(e){}
+  if(!raw){ if(window.toast) window.toast('没有可撤销的导入'); return; }
+  var d=null;
+  try{ d=JSON.parse(raw); }catch(e){ if(window.toast) window.toast('上一版工程已损坏，无法恢复'); return; }
+  try{
+    applyProjectData(d);
+    try{ localStorage.removeItem(PREV_KEY); }catch(e){}
+    refreshUndoBtn();
+    if(window.toast) window.toast('已恢复导入前的工程');
+  }catch(e){ if(window.toast) window.toast('恢复失败：上一版数据无法识别'); }
+}
+function storageErrText(e){
+  var name=(e&&(e.name||e.code))||'';
+  var msg=(e&&e.message)||'';
+  if(name==='QuotaExceededError'||name==='NS_ERROR_DOM_QUOTA_REACHED'||/quota|exceeded/i.test(msg))
+    return '本机存储空间已满，自动保存失败。请先导出工程 JSON 备份，或在「我的图像」删除旧图后重试。';
+  if(name==='SecurityError'||name==='InvalidStateError'||/disabled|private|incognito|security|access/i.test(msg))
+    return '浏览器禁用了本地存储（可能是隐私模式、文件协议或权限限制），自动保存不可用。请用「导出工程 JSON」手动备份。';
+  return '本地存储不可用：'+(msg||name||'未知错误')+'。可导出工程 JSON 备份。';
+}
+var projectSaveWarned=false;
+function reportProjectSaveError(e){
+  var txt=storageErrText(e);
+  var st=document.getElementById('hmProjStatus');
+  if(st){ st.textContent=txt; st.hidden=false; }
+  if(!projectSaveWarned){ projectSaveWarned=true; if(window.toast) window.toast(txt); }
+}
+function scheduleProjectSave(){
+  if(!projectReady) return;
+  clearTimeout(projectSaveTimer);
+  projectSaveTimer=setTimeout(function(){
+    try{
+      localStorage.setItem(PROJ_KEY,JSON.stringify(projectData()));
+      projectSaveWarned=false;
+      var st=document.getElementById('hmProjStatus');
+      if(st){ st.hidden=true; st.textContent=''; }
+    }catch(e){ reportProjectSaveError(e); }
+  },500);
+}
+function restoreProject(){
+  let raw=null;
+  try{ raw=localStorage.getItem(PROJ_KEY); }catch(e){}
+  if(!raw) return false;
+  let d=null;
+  try{ d=JSON.parse(raw); }catch(e){ return false; }
+  if(!d||d.v!==PROJ_VER||!d.snap) return false;
+  try{
+    applySnapshot(d.snap);
+    if(d.view&&isFinite(d.view.cx)&&isFinite(d.view.cy)&&isFinite(d.view.unit)&&d.view.unit>0){
+      S.view.cx=d.view.cx; S.view.cy=d.view.cy; S.view.unit=d.view.unit;
+    }
+    if(typeof d.dec==='number'&&d.dec>=0&&d.dec<=4) S.dec=d.dec;
+    // 撤销栈重置为恢复后的状态，避免撤销跳回默认空工程
+    history=[snapshot()]; hi=0; updateHistBtns();
+    renderRows(); refreshErrBar(); requestDraw();
+    if(d.tab==='func'||d.tab==='geo'||d.tab==='three'){
+      if(window.setTab) window.setTab(d.tab);
+    }
+  }catch(e){ return false; }
+  return true;
+}
+function exportProject(){
+  let d;
+  try{ d=projectData(); }catch(e){ if(window.toast) window.toast('导出失败'); return; }
+  const blob=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});
+  const a=document.createElement('a');
+  const t=new Date(), p=n=>String(n).padStart(2,'0');
+  a.download='数形工坊工程-'+t.getFullYear()+p(t.getMonth()+1)+p(t.getDate())+'-'+p(t.getHours())+p(t.getMinutes())+'.json';
+  a.href=URL.createObjectURL(blob);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+function applyProjectData(d){
+  if(!d||!d.snap) throw new Error('missing snapshot');
+  projectReady=false;
+  applySnapshot(d.snap);
+  if(d.view&&isFinite(d.view.cx)&&isFinite(d.view.cy)&&isFinite(d.view.unit)&&d.view.unit>0){
+    S.view.cx=d.view.cx; S.view.cy=d.view.cy; S.view.unit=d.view.unit;
+  }
+  if(typeof d.dec==='number'&&d.dec>=0&&d.dec<=4) S.dec=d.dec;
+  history=[snapshot()]; hi=0; updateHistBtns();
+  renderRows(); refreshErrBar(); requestDraw();
+  if(d.tab==='func'||d.tab==='geo'||d.tab==='three'){
+    if(window.setTab) window.setTab(d.tab);
+  }
+  projectReady=true;
+  scheduleProjectSave();
+}
+function importProjectFile(file){
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=function(){
+    let d=null;
+    try{ d=JSON.parse(reader.result); }catch(e){ if(window.toast) window.toast('导入失败：不是有效的工程文件'); return; }
+    if(!d||!d.snap){ if(window.toast) window.toast('导入失败：文件缺少工程数据'); return; }
+    if(projectHasContent()){
+      var ok=window.confirm('导入将覆盖当前工程。\n建议先点“取消”，用「导出工程 JSON」备份当前内容。\n\n点“确定”继续：当前工程会自动保留为“上一版”，导入后可在首页点“撤销上次导入”恢复。');
+      if(!ok) return;
+    }
+    savePreviousProject();
+    refreshUndoBtn();
+    try{
+      applyProjectData(d);
+      if(window.toast) window.toast('工程已导入；如需退回可在首页撤销');
+    }catch(e){
+      projectReady=true;
+      if(window.toast) window.toast('导入失败：工程数据无法识别；可在首页撤销退回');
+    }
+  };
+  reader.readAsText(file);
 }
 
 /* ================= 表达式行 ================= */
@@ -5329,6 +5501,47 @@ function rangeLabel(ex){
   if(hx) p.push('x'+bracketOf(d.xLo,d.xHi,d.xLoOpen,d.xHiOpen));
   if(hy) p.push('y'+bracketOf(d.yLo,d.yHi,d.yLoOpen,d.yHiOpen));
   return p.join(' ');
+}
+/* 定义域 / 渐近线的教学提示（仅对无语法错误的有效表达式） */
+function domainHint(ex){
+  if(!ex||ex.err||!ex.fn) return null;
+  const raw=String(ex.body||ex.text||'');
+  const s=raw.replace(/\s+/g,'');
+  if(!s) return null;
+  if(ex.dom&&(typeof ex.dom.xLo==='number'||typeof ex.dom.xHi==='number')){
+    return '已限定自变量范围：'+rangeLabel(ex)+'，范围外不绘制。';
+  }
+  if(/sqrt\s*\(/.test(s)||/√/.test(raw)){
+    return '根号内的表达式需 ≥ 0；为负的区间在实数范围内没有图像。';
+  }
+  if(/(^|[^a-z])(log10|lg|log)\s*\(/.test(s)){
+    return '常用对数 log/lg（以 10 为底）的真数必须 > 0；真数 ≤ 0 的区间无定义，因此不画线。';
+  }
+  if(/(^|[^a-z])log2\s*\(/.test(s)){
+    return '以 2 为底的对数 log2 的真数必须 > 0；真数 ≤ 0 的区间无定义，因此不画线。';
+  }
+  if(/(^|[^a-z])ln\s*\(/.test(s)){
+    return '自然对数 ln（以 e 为底）的真数必须 > 0；真数 ≤ 0 的区间无定义，因此不画线。';
+  }
+  // 简单线性分母：1/x、1/(x-a)、1/(x+a)
+  let m=s.match(/\/\(x(?:([+\-])([\d.]+))?\)/)||s.match(/\/x(?:([+\-])([\d.]+))?(?![\d.])/);
+  if(m){
+    let root=0;
+    if(m[1]) root=(m[1]==='-')?parseFloat(m[2]):-parseFloat(m[2]);
+    return 'x='+numShort(root)+' 处分母为 0，是竖直渐近线（两侧分别趋向 ±∞），该点无定义。';
+  }
+  // 分母里含 x 的一般情况（如 1/(x^2-1)）
+  if(/\/\([^()]*x[^()]*\)/i.test(s)||/\/[a-z0-9.]*x/i.test(s)){
+    return '分母为 0 的位置可能无定义或为竖直渐近线，该处不绘制；可放大查看。';
+  }
+  return null;
+}
+function setRowHint(row,ex){
+  let h=row.querySelector('.dom-hint');
+  if(!h){ h=document.createElement('div'); h.className='dom-hint'; row.appendChild(h); }
+  const msg=domainHint(ex);
+  if(msg){ h.textContent=msg; h.classList.add('show'); row.classList.add('has-hint'); }
+  else { h.textContent=''; h.classList.remove('show'); row.classList.remove('has-hint'); }
 }
 function openDomSheet(ex,input,btn){
   const d=ex.dom||{};
@@ -6178,6 +6391,7 @@ function renderRows(){
       dombtn.textContent=rangeLabel(ex);
       dombtn.classList.toggle('on',!!ex.dom);
       refreshErrBar();
+      setRowHint(row,ex);
       requestDraw();
       updateReadout();
       scheduleCommit();
@@ -6202,6 +6416,7 @@ function renderRows(){
         recompile(ex);
         row.classList.remove('is-error');
         refreshErrBar();
+        setRowHint(row,ex);
         requestDraw();
         updateReadout();
         commit();
@@ -6215,6 +6430,7 @@ function renderRows(){
     field.appendChild(dombtn);
     row.appendChild(clr);
     row.appendChild(field);
+    setRowHint(row,ex);
     rowsEl.appendChild(row);
   });
   if(fid!==null) focusRow(fid);
@@ -7709,7 +7925,7 @@ function openSettings(){
 function openFunctions(){
   const groups=[
     {t:'三角与反三角',items:[['sin','sin'],['cos','cos'],['tan','tan'],['asin','asin'],['acos','acos'],['atan','atan']]},
-    {t:'指数、对数、根号',items:[['sqrt','√x'],['abs','|x|'],['exp','exp'],['ln','ln'],['log','log'],['log2','log₂']]},
+    {t:'指数、对数、根号',items:[['sqrt','√x'],['abs','|x|'],['exp','exp'],['ln','ln'],['log','log₁₀'],['lg','lg'],['log2','log₂']]},
     {t:'取整与比较',items:[['floor','floor'],['ceil','ceil'],['round','round'],['sign','sign'],['max','max'],['min','min']]},
     {t:'其他',items:[['mod','mod'],['pow','pow'],['π','π'],['e','e'],['^2','a²'],['(','(']]}
   ];
@@ -7724,6 +7940,7 @@ function openFunctions(){
     html+='</div></div>';
   });
   html+='</div>';
+  html+='<div style="font-size:11.5px;line-height:1.7;color:#8a94a6;margin-top:10px">说明：log 与 lg 都是常用对数（以 10 为底）；ln 是自然对数（以 e 为底）；log2 以 2 为底。</div>';
   openSheet('插入函数',html,function(sheet){
     Array.from(sheet.querySelectorAll('.fn-grid button')).forEach(function(b){
       b.addEventListener('click',function(){
@@ -7749,9 +7966,10 @@ function updateReadout(){
   const px=clamp(S.hover.px,0,W);
   const vars={x:worldX(px),y:0};
   let html='<div class="ro-x">x = '+fmtNum(vars.x,2)+'</div>';
-  let n=0;
+  // 先收集当前 x 处所有有效函数值，再决定显示哪些：
+  // 最多 4 条；若当前选中函数排在第 4 条之后，优先把它换进来，避免“正在编辑的曲线”被静默省略。
+  const items=[];
   S.exprs.forEach(function(ex){
-    if(n>=4) return;
     if(!ex.fn||!String(ex.text||'').trim()) return;
     const d=ex.dom||{};
     if(typeof d.xLo==='number'&&vars.x<d.xLo-1e-9) return;
@@ -7759,10 +7977,25 @@ function updateReadout(){
     let y;
     try{ y=ex.fn(vars); }catch(err){ return; }
     if(!isFinite(y)) return;
-    html+='<div class="ro-line"><i style="background:'+ex.color+'"></i><span>'+
-      escapeHtml(shrink(String((ex.body||ex.text)).replace(/^y\s*=\s*/i,''))) + ' = ' + fmtNum(y,3)+'</span></div>';
-    n++;
+    items.push({ex:ex,y:y});
   });
+  const MAX=4;
+  let shown=items,hidden=0;
+  if(items.length>MAX){
+    hidden=items.length-MAX;
+    const ai=items.findIndex(function(it){return it.ex.id===S.activeId;});
+    if(ai>=MAX){
+      shown=items.slice(0,MAX-1).concat([items[ai]]);
+    }else{
+      shown=items.slice(0,MAX);
+    }
+  }
+  shown.forEach(function(it){
+    const ex=it.ex;
+    html+='<div class="ro-line"><i style="background:'+ex.color+'"></i><span>'+
+      escapeHtml(shrink(String((ex.body||ex.text)).replace(/^y\s*=\s*/i,''))) + ' = ' + fmtNum(it.y,3)+'</span></div>';
+  });
+  if(hidden>0) html+='<div class="ro-more">另有 '+hidden+' 条函数，可在右侧列表查看</div>';
   box.innerHTML=html;
   box.hidden=false;
 }
@@ -8581,7 +8814,7 @@ css.textContent=[
 '#btn-winmax:active{background:#e2e4e8}',
 '#btn-winmax svg{width:16px;height:16px}',
 '#btn-saveimg svg{width:19px;height:19px}',
-'.hm-screen{position:absolute;inset:0;z-index:90;overflow:auto;padding:26px clamp(16px,4vw,44px) 30px;',
+'.hm-screen{position:fixed;inset:0;z-index:90;overflow:auto;padding:26px clamp(16px,4vw,44px) 30px;',
 ' background:radial-gradient(820px 480px at 12% -10%,#d9e3ff 0%,transparent 60%),radial-gradient(680px 420px at 96% -6%,#ffe7c4 0%,transparent 56%),#eef2fa;}',
 '.hm-head{display:flex;align-items:center;gap:13px;max-width:860px;margin:0 auto}',
 '.hm-logo{width:46px;height:46px;border-radius:14px;background:linear-gradient(145deg,#5b7cfa,#3a56d4);display:grid;place-items:center;box-shadow:0 8px 18px rgba(76,110,245,.3);flex:none}',
@@ -8603,7 +8836,7 @@ css.textContent=[
 '.hm-foot{max-width:860px;margin:20px auto 0;font-size:11.5px;color:#93a0b5;text-align:center;line-height:1.7}',
 '.hm-foot a{color:#5b7cfa;font-weight:600;text-decoration:none}',
 '.hm-foot a:hover{text-decoration:underline}',
-'.hm-subhead{display:flex;align-items:center;gap:12px;max-width:1040px;margin:0 auto 4px}',
+'.hm-subhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:1040px;margin:0 auto 4px}',
 '.hm-back{border:0;background:#fff;color:#3857d6;font-family:inherit;font-size:13px;font-weight:700;padding:8px 14px;border-radius:11px;cursor:pointer;box-shadow:0 6px 16px rgba(30,39,64,.08)}',
 '.hm-back:hover{background:#f4f7ff}',
 '.hm-subhead h2{margin:0;font-size:19px}',
@@ -8614,7 +8847,7 @@ css.textContent=[
 '.img-thumb img{width:100%;height:100%;object-fit:contain;display:block}',
 '.img-nm{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
 '.img-meta{font-size:11px;color:#8a94a6;line-height:1.5}',
-'.img-acts{display:flex;gap:6px}',
+'.img-acts{display:flex;gap:6px;flex-wrap:wrap}',
 '.img-acts button{border:0;border-radius:9px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;background:#eef2ff;color:#3857d6}',
 '.img-acts button:hover{background:#e2eaff}',
 '.img-acts .del{background:#fff1f4;color:#e11d48}',
@@ -8766,7 +8999,8 @@ var gallery=document.createElement('div');
 gallery.className='hm-screen';gallery.id='mineScreen';gallery.hidden=true;
 gallery.innerHTML=
  '<div class="hm-subhead"><button class="hm-back" id="mineBack" type="button">‹ 主界面</button>'+
- '<div><h2>我的图像</h2><div class="sub">保存在本机的绘图截图，可下载为 PNG 或删除</div></div></div>'+
+ '<div><h2>我的图像</h2><div class="sub">保存在本机的绘图截图；保存时会同时存一份可恢复的工程快照，可单张下载或打包全部 ZIP</div></div>'+
+ '<button class="img-batch" id="mineZip" type="button">打包下载全部 (ZIP)</button></div>'+
  '<div class="img-grid" id="imgGrid"></div>';
 app.appendChild(gallery);
 
@@ -8798,11 +9032,12 @@ function renderGallery(){
         '<div class="img-nm">'+esc(r.name)+'</div>'+
         '<div class="img-meta">'+esc(TYPE_NAME[r.type]||'图像')+' · '+fmtTime(r.time)+'</div>'+
         '<div class="img-acts">'+
-          '<button type="button" data-act="dl">下载</button>'+
+          '<button type="button" data-act="dl">下载 PNG</button>'+
+          (r.proj?'<button type="button" class="proj" data-act="dlproj">工程 JSON</button><button type="button" class="restore" data-act="restore">恢复工程</button>':'')+
           '<button type="button" class="del" data-act="del">删除</button>'+
         '</div></div>';
     }).join('');
-  }).catch(function(e){grid.innerHTML='<div class="img-empty">图像库打开失败：'+esc(e&&e.message||e)+'</div>';});
+  }).catch(function(e){grid.innerHTML='<div class="img-empty">'+esc(storageErrText(e))+'</div>';});
 }
 gallery.addEventListener('click',function(e){
   var btn=e.target.closest('button[data-act]');
@@ -8817,17 +9052,122 @@ gallery.addEventListener('click',function(e){
   if(act==='dl'){
     imgAll().then(function(list){
       var r=list.filter(function(x){return x.id===id;})[0]; if(!r) return;
-      var a=document.createElement('a');
-      a.href=URL.createObjectURL(r.blob); a.download=r.name+'.png'; a.click();
-      setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
-    });
+      downloadBlob(r.blob,r.name+'.png');
+    }).catch(function(e){ toast(storageErrText(e)); });
+  }else if(act==='dlproj'){
+    imgAll().then(function(list){
+      var r=list.filter(function(x){return x.id===id;})[0]; if(!r||!r.proj) return;
+      downloadBlob(new Blob([JSON.stringify(r.proj,null,2)],{type:'application/json'}),r.name+'.json');
+    }).catch(function(e){ toast(storageErrText(e)); });
+  }else if(act==='restore'){
+    imgAll().then(function(list){
+      var r=list.filter(function(x){return x.id===id;})[0]; if(!r||!r.proj) return;
+      if(!window.confirm('将用这张图保存时的工程覆盖当前内容。\n当前工程会自动保留为“上一版”，可在首页撤销。确定恢复？')) return;
+      savePreviousProject();
+      refreshUndoBtn();
+      try{
+        applyProjectData(r.proj);
+        hideHome();
+        var tab=(r.proj&&r.proj.tab)||({three:'three',geo:'geo',func:'func'}[r.type]);
+        if(tab==='func'||tab==='geo'||tab==='three'){
+          if(window.setTab) window.setTab(tab);
+        }else if(r.type==='compass'&&typeof openCompass==='function'){
+          openCompass();
+        }
+        toast('已恢复保存时的工程');
+      }catch(err){ toast('恢复失败：该工程快照已损坏；可在首页撤销退回'); }
+    }).catch(function(e){ toast(storageErrText(e)); });
   }else if(act==='del'){
     if(!window.confirm('确定删除这张图像？')) return;
-    imgDel(id).then(function(){return renderGallery();}).then(updateBadge);
+    imgDel(id).then(function(){return renderGallery();}).then(updateBadge)
+      .catch(function(e){ toast(storageErrText(e)); });
   }
 });
+function downloadBlob(blob,filename){
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+}
 lightbox.addEventListener('click',function(){lightbox.classList.remove('show');});
 qs('#mineBack',gallery).addEventListener('click',function(){showHome();});
+
+/* ---------- 批量打包 ZIP（store 不压缩，PNG/JSON 本身已压缩；纯前端实现） ---------- */
+var CRC_TABLE=(function(){
+  var t=new Uint32Array(256);
+  for(var n=0;n<256;n++){ var c=n; for(var k=0;k<8;k++) c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1); t[n]=c>>>0; }
+  return t;
+})();
+function crc32(u8){
+  var c=0xFFFFFFFF;
+  for(var i=0;i<u8.length;i++) c=CRC_TABLE[(c^u8[i])&0xFF]^(c>>>8);
+  return (c^0xFFFFFFFF)>>>0;
+}
+function zipDosTime(d){
+  return {
+    time:((d.getHours()&31)<<11)|((d.getMinutes()&63)<<5)|((Math.floor(d.getSeconds()/2))&31),
+    date:(((d.getFullYear()-1980)&127)<<9)|(((d.getMonth()+1)&127)<<5)|(d.getDate()&31)
+  };
+}
+function buildZip(files){
+  var enc=new TextEncoder(), dt=zipDosTime(new Date());
+  var local=[],central=[],offset=0;
+  files.forEach(function(f){
+    var name=enc.encode(f.name), data=f.bytes, crc=crc32(data), size=data.length;
+    var lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true);
+    lh.setUint16(8,0,true); lh.setUint16(10,dt.time,true); lh.setUint16(12,dt.date,true);
+    lh.setUint32(14,crc,true); lh.setUint32(18,size,true); lh.setUint32(22,size,true);
+    lh.setUint16(26,name.length,true); lh.setUint16(28,0,true);
+    local.push(new Uint8Array(lh.buffer),name,data);
+    var ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true);
+    ch.setUint16(8,0x0800,true); ch.setUint16(10,0,true); ch.setUint16(12,dt.time,true); ch.setUint16(14,dt.date,true);
+    ch.setUint32(16,crc,true); ch.setUint32(20,size,true); ch.setUint32(24,size,true);
+    ch.setUint16(28,name.length,true); ch.setUint32(42,offset,true);
+    central.push(new Uint8Array(ch.buffer),name);
+    offset+=30+name.length+size;
+  });
+  var cdSize=central.reduce(function(s,b){return s+b.length;},0);
+  var eocd=new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0,0x06054b50,true);
+  eocd.setUint16(8,files.length,true); eocd.setUint16(10,files.length,true);
+  eocd.setUint32(12,cdSize,true); eocd.setUint32(16,offset,true);
+  return new Blob(local.concat(central,[new Uint8Array(eocd.buffer)]),{type:'application/zip'});
+}
+function safeFileName(s){
+  return String(s||'image').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/^\.+$/,'_').slice(0,80)||'image';
+}
+function downloadAllZip(){
+  imgAll().then(function(list){
+    if(!list.length){ toast('还没有可打包的图像'); return; }
+    var total=list.reduce(function(s,r){return s+(r.blob?r.blob.size:0);},0);
+    if(total>400*1024*1024 && !window.confirm('图像较多（约 '+(total/1048576).toFixed(0)+' MB），打包可能需要一些时间，确定继续？')) return;
+    var used={},files=[];
+    function unique(base,ext){
+      var nm=base+'.'+ext,n=2;
+      while(used[nm]){ nm=base+'('+n+').'+ext; n++; }
+      used[nm]=true; return nm;
+    }
+    var tasks=list.map(function(r){
+      var base=safeFileName(r.name);
+      return r.blob.arrayBuffer().then(function(buf){
+        files.push({name:unique(base,'png'),bytes:new Uint8Array(buf)});
+        if(r.proj){
+          files.push({name:unique(base,'json'),bytes:new TextEncoder().encode(JSON.stringify(r.proj))});
+        }
+      });
+    });
+    Promise.all(tasks).then(function(){
+      var zip=buildZip(files);
+      var d=new Date(),p=function(n){return String(n).padStart(2,'0');};
+      downloadBlob(zip,'数形工坊图像-'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'.zip');
+      toast('已打包 '+list.length+' 张图像'+(files.length>list.length?'（含工程快照）':''));
+    });
+  }).catch(function(e){ toast(storageErrText(e)); });
+}
+var zipBtn=qs('#mineZip',gallery);
+if(zipBtn) zipBtn.addEventListener('click',downloadAllZip);
 
 function showHome(){
   gallery.hidden=true;
@@ -8883,9 +9223,10 @@ function saveCanvas(canvas,type){
     askName({title:'保存到我的图像',hint:'给这张图起个名字，之后可在「我的图像」里下载或删除。',value:defaultImgName(type)}).then(function(name){
       if(!name) return;
       var rec={id:'i'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36),name:name,type:type,time:Date.now(),blob:blob};
+      try{ rec.proj=projectData(); }catch(e){ rec.proj=null; }
       imgAdd(rec).then(function(){
-        toast('已保存到「我的图像」'); updateBadge();
-      }).catch(function(err){ toast('保存失败：存储空间可能已满'); });
+        toast('已保存到「我的图像」（含工程快照）'); updateBadge();
+      }).catch(function(err){ toast('保存失败：'+storageErrText(err)); });
     });
   },'image/png');
 }
@@ -10195,7 +10536,10 @@ if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){
 var $=function(s,r){return (r||document).querySelector(s);};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function toast(m){ if(window.toast) window.toast(m); }
-function dnum(v){ return (typeof window.dnum==='function')?window.dnum(v):(isFinite(v)?Number(v).toFixed(2):'—'); }
+function dnum(v){
+  if(typeof window.dnum==='function') return window.dnum(v);
+  return (typeof v==='number'&&isFinite(v))?Number(v).toFixed(2):'—';
+}
 
 /* ---------- 样式 ---------- */
 var st=document.createElement('style');
@@ -10304,23 +10648,51 @@ function analyzeExpr(ex){
   var r=curveXRange(ex); if(!r) return null;
   var lo=r[0],hi=r[1];
   var yAt=function(x){return curveYAt(ex,x);};
-  var zeros=dedupNums(curveRoots(yAt,lo,hi,1400,function(){return true;}));
+  // 跨竖直渐近线保护：窗口两侧异号、且中点幅值远大于 0，说明中间是间断跳变
+  // （如 1/x、1/(x-a)、tan x），此时函数值/导数都不可信，返回 null 让求根跳过该区间。
+  function crossesPole(ym,y0,yp){
+    if(ym===null||y0===null||yp===null) return true;
+    if(ym*yp<0){
+      var scale=Math.max(1,Math.abs(ym),Math.abs(yp));
+      if(Math.abs(y0)>1e-6*scale) return true;
+    }
+    return false;
+  }
+  // 零点必须通过函数值残差校验：渐近线附近的变号是跳变，不是零点
+  var isZero=function(x){
+    var y=yAt(x);
+    if(y===null||!isFinite(y)) return false;
+    return Math.abs(y)<=1e-7*(1+Math.abs(y));
+  };
+  // 采样密度随画布宽度自适应：约每像素 2 个采样点，下限 1200、上限 6000。
+  // 缩放后显示区间变窄，单位 x 的采样数自动提高，减少漏点。
+  var N=Math.max(1200,Math.min(6000,Math.round((typeof W==='number'&&W>0?W:1200)*2)));
+  // 高频振荡检测：统计相邻有效采样的符号翻转次数；翻转过密说明可能超过采样分辨率。
+  var flips=0,prevY=null;
+  for(var k=0;k<=N;k++){
+    var sx=lo+(hi-lo)*k/N,sy=yAt(sx);
+    if(sy===null||!isFinite(sy)){ prevY=null; continue; }
+    if(prevY!==null&&prevY*sy<0) flips++;
+    prevY=sy;
+  }
+  var dense=(flips>120)||(N>0&&flips/N>0.08);
+  var zeros=dedupNums(curveRoots(yAt,lo,hi,N,isZero));
   var deriv=function(x){
     var h=1e-4*Math.max(1,Math.abs(x));
-    var a=yAt(x-h),b=yAt(x+h);
-    if(a===null||b===null)return null;
-    return (b-a)/(2*h);
+    var ym=yAt(x-h),y0=yAt(x),yp=yAt(x+h);
+    if(crossesPole(ym,y0,yp)) return null;
+    return (yp-ym)/(2*h);
   };
-  var droots=dedupNums(curveRoots(deriv,lo,hi,1400,function(){return true;}));
+  var droots=dedupNums(curveRoots(deriv,lo,hi,N,function(){return true;}));
   var ext=[];
   droots.forEach(function(x){
     var h=1e-3*Math.max(1,Math.abs(x));
     var y0=yAt(x),yl=yAt(x-h),yr=yAt(x+h);
-    if(y0===null||yl===null||yr===null)return;
+    if(crossesPole(yl,y0,yr)) return;
     if(y0>yl&&y0>yr) ext.push({x:x,y:y0,kind:'max'});
     else if(y0<yl&&y0<yr) ext.push({x:x,y:y0,kind:'min'});
   });
-  return {zeros:zeros,ext:ext};
+  return {zeros:zeros,ext:ext,dense:dense,lo:lo,hi:hi,N:N};
 }
 function markPoint(x,y,color){
   try{
@@ -10335,13 +10707,62 @@ function locate(x,y){
   if(window.requestDraw) requestDraw();
   closeAn();
 }
-function rowHtml(ex,item,kind){
-  var label=kind==='zero'?'零点':(kind==='max'?'极大值':(kind==='min'?'极小值':'交点'));
-  var coord='('+dnum(item.x)+', '+dnum(item.y)+')';
-  var acts='<button class="an-act" data-act="locate" data-x="'+item.x+'" data-y="'+item.y+'">定位</button>'+
-           '<button class="an-act" data-act="mark" data-x="'+item.x+'" data-y="'+item.y+'" data-c="'+(ex.color||'')+'">标记</button>';
-  if(kind!=='isx') acts+='<button class="an-act ghost" data-act="tan" data-id="'+ex.id+'" data-x="'+item.x+'" data-y="'+item.y+'">切线</button>';
-  return '<div class="an-row"><div class="an-coord">'+label+' <b>'+coord+'</b></div>'+acts+'</div>';
+var KIND_META={
+  zero:{label:'零点',cls:'k-zero'},
+  isx:{label:'交点',cls:'k-isx'},
+  max:{label:'极大值',cls:'k-max'},
+  min:{label:'极小值',cls:'k-min'}
+};
+/* 把零点/极值/交点按坐标容差聚成同一个关键点；同一位置可同时带多个标签、关联多条曲线 */
+function clusterPoints(pts){
+  var clusters=[];
+  pts.forEach(function(p){
+    var c=null;
+    for(var i=0;i<clusters.length;i++){
+      var q=clusters[i];
+      if(Math.abs(p.x-q.x)<=1e-4*(1+Math.abs(q.x)) &&
+         Math.abs(p.y-q.y)<=1e-4*(1+Math.abs(q.y))){ c=q; break; }
+    }
+    if(!c){
+      c={x:p.x,y:p.y,xs:[p.x],ys:[p.y],kinds:{},ids:{},colors:{}};
+      clusters.push(c);
+    }else{
+      c.xs.push(p.x); c.ys.push(p.y);
+    }
+    c.kinds[p.kind]=true;
+    (p.ids||[p.exId]).forEach(function(id){ if(id!=null) c.ids[id]=true; });
+    if(p.color) c.colors[p.color]=true;
+  });
+  clusters.forEach(function(c){
+    c.x=c.xs.reduce(function(a,b){return a+b;},0)/c.xs.length;
+    c.y=c.ys.reduce(function(a,b){return a+b;},0)/c.ys.length;
+    c.kindList=Object.keys(c.kinds);
+    c.idList=Object.keys(c.ids).map(Number);
+    c.colorList=Object.keys(c.colors);
+  });
+  clusters.sort(function(a,b){return a.x-b.x;});
+  return clusters;
+}
+function mergedRowHtml(c){
+  var chips=c.kindList.map(function(k){
+    var m=KIND_META[k]||{label:k,cls:''};
+    return '<span class="an-chip '+m.cls+'">'+m.label+'</span>';
+  }).join('');
+  var dots=c.colorList.map(function(col){
+    return '<i class="an-dot" style="background:'+col+'"></i>';
+  }).join('');
+  var tangents=c.idList.map(function(id){
+    return '<button class="an-act ghost" data-act="tan" data-id="'+id+'" data-x="'+c.x+'" data-y="'+c.y+'">切线</button>';
+  }).join('');
+  var coord='('+dnum(c.x)+', '+dnum(c.y)+')';
+  return '<div class="an-row">'+
+    '<label class="an-pick" title="勾选后可统一标记"><input type="checkbox" class="an-check" checked data-x="'+c.x+'" data-y="'+c.y+'" data-c="'+(c.colorList[0]||'')+'"></label>'+
+    '<div class="an-coord"><span class="an-chips">'+chips+'</span> <b>'+coord+'</b> <span class="an-dots">'+dots+'</span></div>'+
+    '<div class="an-acts">'+
+      '<button class="an-act" data-act="locate" data-x="'+c.x+'" data-y="'+c.y+'">定位</button>'+
+      '<button class="an-act" data-act="mark" data-x="'+c.x+'" data-y="'+c.y+'" data-c="'+(c.colorList[0]||'')+'">标记</button>'+
+      tangents+
+    '</div></div>';
 }
 function openAnalysis(){
   if(S.tab!=='func'){ toast('请先切到「函数图像」模式'); return; }
@@ -10349,51 +10770,85 @@ function openAnalysis(){
   var body=$('#anBody');
   if(!valid.length){ body.innerHTML='<div class="an-empty">还没有可分析的函数。先在右侧输入解析式，例如 y=x^2-2x-3。</div>'; $('#anTitle').textContent='函数分析'; mask.classList.add('show'); return; }
   var html='';
-  /* 交点（两两） */
-  var isx=[];
+  html+='<div class="an-note">以下为<b>当前显示范围内</b>的数值近似结果；同一坐标的零点、交点、极值已合并为一条并同时标注。零点已做函数值残差校验，高频振荡或距离极近的点仍可能遗漏，可放大局部或缩小范围后分段分析。</div>';
+
+  /* 收集所有候选点（零点 / 极值 / 两两交点），再按坐标聚类合并 */
+  var raw=[];
+  function addPt(x,y,kind,ids,color){
+    if(typeof x==='number'&&isFinite(x)&&typeof y==='number'&&isFinite(y))
+      raw.push({x:x,y:y,kind:kind,ids:ids,color:color});
+  }
+  /* 两两交点 */
   for(var i=0;i<valid.length;i++)for(var j=i+1;j<valid.length;j++){
     var pts=[];
     try{ pts=isectCurveCurve(valid[i],valid[j])||[]; }catch(e){ pts=[]; }
-    pts.forEach(function(p){ isx.push({x:p.x,y:p.y,a:valid[i].id,b:valid[j].id}); });
+    pts.forEach(function(p){ addPt(p.x,p.y,'isx',[valid[i].id,valid[j].id],valid[i].color); });
   }
-  isx=dedupNums(isx.map(function(p){return p.x;}),1e-4).map(function(x){
-    return isx.filter(function(p){return Math.abs(p.x-x)<1e-4*(1+Math.abs(x));})[0];
-  });
-  if(isx.length){
-    html+='<div class="an-sec"><h4><span class="an-dot" style="background:#e0574c"></span>两函数交点（'+isx.length+'）<button class="an-act" id="anMarkAll" style="margin-left:auto">全部标记到画布</button></h4>';
-    isx.forEach(function(p){
-      var ei=S.exprs.filter(function(e){return e.id===p.a;})[0]||valid[0];
-      html+=rowHtml(ei,p,'isx');
-    });
-    html+='</div>';
-  }
+  /* 各函数零点、极值；同时汇总采样范围/高频警告 */
+  var rangeLines=[];
   valid.forEach(function(ex){
-    var r=analyzeExpr(ex); if(!r)return;
-    var has=r.zeros.length||r.ext.length;
-    html+='<div class="an-sec"><h4><span class="an-dot" style="background:'+(ex.color||'#3d7be0')+'"></span>'+esc(ex.text||('函数 '+ex.id))+'</h4>';
-    if(!has){ html+='<div class="an-empty">在当前显示范围内没有检测到零点或极值（可放大/平移后再分析）。</div>'; }
-    r.zeros.forEach(function(x){ html+=rowHtml(ex,{x:x,y:curveYAt(ex,x)},'zero'); });
-    r.ext.forEach(function(it){ html+=rowHtml(ex,it,it.kind); });
-    html+='</div>';
+    var r;
+    try{ r=analyzeExpr(ex); }catch(e){ r=null; }
+    if(!r)return;
+    rangeLines.push(esc(ex.text||('函数 '+ex.id))+'：x∈['+numShort(r.lo)+', '+numShort(r.hi)+']，约 '+r.N+' 个采样点'+
+      (r.dense?'，<b style="color:#9a6b12">振荡较密集，可能漏点</b>':''));
+    r.zeros.forEach(function(x){ addPt(x,curveYAt(ex,x),'zero',[ex.id],ex.color); });
+    r.ext.forEach(function(it){ addPt(it.x,it.y,it.kind,[ex.id],ex.color); });
   });
-  if(!html) html='<div class="an-empty">没有检测到结果。请确认函数已正确输入，或调整显示范围。</div>';
+  if(rangeLines.length) html+='<div class="an-note">'+rangeLines.join('<br>')+'</div>';
+
+  var clusters=clusterPoints(raw);
+  if(!clusters.length){
+    html+='<div class="an-empty">在当前显示范围内没有检测到零点、极值或交点（可放大/平移后再分析）。</div>';
+  }else{
+    html+='<div class="an-sec"><h4><span class="an-dot" style="background:#3d7be0"></span>关键点（已合并重复坐标，共 '+clusters.length+' 个）'+
+      '<span class="an-toolbar">'+
+        '<button class="an-act ghost" id="anPickAll" type="button">全选</button>'+
+        '<button class="an-act" id="anMarkPicked" type="button">标记勾选的点</button>'+
+      '</span></h4>';
+    clusters.forEach(function(c){ html+=mergedRowHtml(c); });
+    html+='</div>';
+  }
   body.innerHTML=html;
   $('#anTitle').textContent='函数分析（保留 '+(typeof S.dec==='number'?S.dec:2)+' 位小数）';
   mask.classList.add('show');
 }
 $('#anBody').addEventListener('click',function(e){
+  /* 批量标记勾选的关键点 */
+  if(e.target&&e.target.id==='anMarkPicked'){
+    var boxes=$('#anBody').querySelectorAll('.an-check:checked');
+    var cnt=0;
+    boxes.forEach(function(cb){
+      var x=parseFloat(cb.dataset.x),y=parseFloat(cb.dataset.y),c=cb.dataset.c;
+      var nm=markPoint(x,y,c);
+      if(nm)cnt++;
+      var row=cb.closest('.an-row');
+      var mb=row&&row.querySelector('button[data-act="mark"]');
+      if(mb){ mb.textContent='已标记'; mb.disabled=true; }
+      cb.disabled=true;
+    });
+    toast(cnt?('已标记 '+cnt+' 个勾选点'):'没有可标记的点');
+    return;
+  }
+  /* 全选 / 全不选 */
+  if(e.target&&e.target.id==='anPickAll'){
+    var all=$('#anBody').querySelectorAll('.an-check');
+    var anyUnchecked=Array.prototype.some.call(all,function(cb){return !cb.checked;});
+    all.forEach(function(cb){ cb.checked=anyUnchecked; });
+    e.target.textContent=anyUnchecked?'全不选':'全选';
+    return;
+  }
   var b=e.target.closest('button[data-act]'); if(!b)return;
   var act=b.dataset.act,x=parseFloat(b.dataset.x),y=parseFloat(b.dataset.y);
   if(act==='locate') locate(x,y);
-  else if(act==='mark'){ var nm=markPoint(x,y,b.dataset.c); toast(nm?('已标记点 '+nm):'标记失败'); b.textContent='已标记'; b.disabled=true; }
-  else if(act==='tan'){ var ex=S.exprs.filter(function(q){return String(q.id)===b.dataset.id;})[0]; if(ex) startTangent(ex,x,y); }
-});
-document.addEventListener('click',function(e){
-  if(e.target&&e.target.id==='anMarkAll'){
-    var rows=$('#anBody').querySelectorAll('button[data-act="mark"]');
-    rows.forEach(function(b){ if(!b.disabled){ b.click(); } });
-    toast('已把交点标记到画布');
+  else if(act==='mark'){
+    var nm=markPoint(x,y,b.dataset.c);
+    toast(nm?('已标记点 '+nm):'标记失败');
+    b.textContent='已标记'; b.disabled=true;
+    var cb2=b.closest('.an-row')&&b.closest('.an-row').querySelector('.an-check');
+    if(cb2) cb2.disabled=true;
   }
+  else if(act==='tan'){ var ex=S.exprs.filter(function(q){return String(q.id)===b.dataset.id;})[0]; if(ex) startTangent(ex,x,y); }
 });
 anBtn.addEventListener('click',openAnalysis);
 
@@ -10410,9 +10865,20 @@ function loadTemplate(idx){
   var t=TPL[idx]; if(!t)return;
   if(window.setTab) setTab('func');
   var lines=t.code.split('\n');
-  while(S.exprs.length<lines.length){ if(window.addRow) addRow(); else break; }
+  // 逐行确保有对应表达式：优先复用末尾空行，确需新增时才 addRow。
+  // 不能用 while+addRow：末尾是空行时 addRow 只聚焦、不新增，行数永不增长，会卡死。
   lines.forEach(function(txt,i){
-    var ex=S.exprs[i]; if(!ex)return;
+    var ex=S.exprs[i];
+    if(!ex){
+      var last=S.exprs[S.exprs.length-1];
+      if(last&&!String(last.text||'').trim()){
+        ex=last;
+      }else if(window.addRow){
+        addRow();
+        ex=S.exprs[i];
+      }
+    }
+    if(!ex)return;
     ex.text=txt;
     if(window.recompile) recompile(ex);
   });
@@ -10614,6 +11080,82 @@ if(foot){
   fb.addEventListener('click',openGuide);
   foot.appendChild(document.createElement('br'));foot.appendChild(fb);
 }
+})();
+</script>
+<style>
+.hm-backup{max-width:860px;margin:22px auto 0;padding:16px 18px;border:1px solid #e6ebf5;border-radius:16px;background:rgba(255,255,255,.72);}
+.hm-bk-title{font-size:13.5px;font-weight:800;color:#1f2733;margin-bottom:5px;}
+.hm-bk-desc{font-size:12.5px;line-height:1.7;color:#6b7688;}
+.hm-bk-acts{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;}
+.hm-bk-btn{border:0;border-radius:10px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;background:#3a56d4;color:#fff;font-family:inherit;}
+.hm-bk-btn:hover{background:#3149b8;}
+.hm-bk-btn.ghost{background:#fff;color:#3a56d4;border:1px solid #cdd8f6;}
+.hm-bk-btn.ghost:hover{background:#eef2ff;}
+.hm-bk-status{margin-top:9px;font-size:12px;line-height:1.6;color:#9a6b12;background:#fdf7e8;border:1px solid #f0e0b8;border-radius:9px;padding:7px 10px;}
+.img-batch{margin-left:auto;flex:0 0 auto;border:1px solid #cdd8f6;background:#fff;color:#3a56d4;border-radius:9px;padding:8px 13px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;}
+.img-batch:hover{background:#eef2ff;}
+.img-acts .proj{color:#3a56d4;}
+.img-acts .restore{color:#0e9488;}
+.dom-hint{grid-column:1/-1;display:none;padding:2px 12px 7px 74px;font-size:11px;line-height:1.55;color:#8a6414;background:#fdf7e8;border-top:1px solid #f2e4c2;}
+.dom-hint.show{display:block;}
+@media (max-width:760px){ .dom-hint{padding-left:50px;} }
+/* 有定义域提示时允许表达式行随内容增高，避免矮窗口固定行高+overflow:hidden 把说明裁掉 */
+.row.has-hint{height:auto;min-height:54px;}
+@media (max-height:660px){ .row.has-hint{height:auto;min-height:48px;} }
+@media (max-height:580px){ .row.has-hint{height:auto;min-height:44px;} }
+.dom-hint b{color:#9a6b12;font-weight:700;}
+.an-note{font-size:12px;line-height:1.7;color:#6b7688;background:#f6f8fc;border:1px solid #e6ebf5;border-radius:10px;padding:8px 11px;margin-bottom:12px;}
+.an-warn{font-size:12px;line-height:1.7;color:#9a6b12;background:#fdf7e8;border:1px solid #f0e0b8;border-radius:10px;padding:8px 11px;margin:8px 0 12px;}
+.an-toolbar{margin-left:auto;display:flex;gap:6px;align-items:center}
+.an-pick{display:flex;align-items:center;flex:0 0 auto;cursor:pointer}
+.an-pick input{width:14px;height:14px;accent-color:#3857d6;cursor:pointer;margin:0}
+.an-chips{display:inline-flex;gap:4px;flex-wrap:wrap;margin-right:5px;vertical-align:middle}
+.an-chip{font-size:10.5px;font-weight:700;border-radius:999px;padding:1px 7px;line-height:1.7;white-space:nowrap}
+.an-chip.k-zero{background:#e8f0fe;color:#2f6bdb}
+.an-chip.k-isx{background:#fdeceb;color:#d9483b}
+.an-chip.k-max{background:#f3ebff;color:#8a4fd6}
+.an-chip.k-min{background:#e6f7f6;color:#0e9488}
+.an-dots{display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle}
+.an-dots .an-dot{width:8px;height:8px}
+.an-acts{display:flex;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
+.an-row{flex-wrap:wrap}
+</style>
+<script>
+(function(){
+  /* 所有功能脚本已执行、首页已创建：恢复上次工程 */
+  try{ restoreProject(); }catch(e){}
+  projectReady=true;
+
+  var home=document.getElementById('homeScreen');
+  if(home && !document.getElementById('hmBackup')){
+    var box=document.createElement('div');
+    box.id='hmBackup';
+    box.className='hm-backup';
+    box.innerHTML=
+      '<div class="hm-bk-title">工程备份（可继续编辑）</div>'+
+      '<div class="hm-bk-desc">函数、定义域、视图、几何与立体对象会自动保存在本机；清理数据或换设备前，可导出 JSON 备份，再导入恢复。保存图片时会同时存一份工程快照，可在「我的图像」里恢复。导入或恢复前会自动保留当前工程，可点“撤销上次导入”退回。</div>'+
+      '<div id="hmProjStatus" class="hm-bk-status" hidden></div>'+
+      '<div class="hm-bk-acts">'+
+        '<button type="button" id="hmExport" class="hm-bk-btn">导出工程 JSON</button>'+
+        '<button type="button" id="hmImport" class="hm-bk-btn ghost">导入工程 JSON</button>'+
+        '<button type="button" id="hmUndoImport" class="hm-bk-btn ghost" hidden>撤销上次导入</button>'+
+      '</div>';
+    home.appendChild(box);
+  }
+  var file=document.createElement('input');
+  file.type='file'; file.accept='.json,application/json'; file.style.display='none';
+  document.body.appendChild(file);
+  var ex=document.getElementById('hmExport');
+  if(ex) ex.addEventListener('click',function(){ exportProject(); });
+  var im=document.getElementById('hmImport');
+  if(im) im.addEventListener('click',function(){ file.click(); });
+  file.addEventListener('change',function(){
+    if(file.files&&file.files[0]) importProjectFile(file.files[0]);
+    file.value='';
+  });
+  refreshUndoBtn();
+  var ub=document.getElementById('hmUndoImport');
+  if(ub) ub.addEventListener('click',undoImport);
 })();
 </script>
 </body>
